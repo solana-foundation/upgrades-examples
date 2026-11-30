@@ -1,12 +1,12 @@
 # vector
 
-Working examples for [Vector](https://github.com/blueshift-gg/vector), Blueshift's replacement for durable nonce transactions, in Rust and TypeScript: signing an action with a cold key that never goes online, relaying it later from a hot key, and reading back what happened.
+Working examples for [Vector](https://github.com/blueshift-gg/vector), Blueshift's replacement for durable nonce transactions, in Rust and TypeScript. Each example signs an action with a cold key that never goes online, relays it later from a hot key, and reads back the result.
 
-Every example runs against a local `solana-test-validator` from Anza CLI 4.4.1 with the Vector program loaded, and the whole suite is exercised in CI. What changes from a durable nonce transaction, the operations a migration consists of, and what is still to come are in the [directory README](../README.md); this one is the Vector specifics.
+Every example runs against a local `solana-test-validator` from Anza CLI 4.4.1, with the Vector program loaded. CI runs all of them. The [directory README](../README.md) explains what changes from a durable nonce transaction and the operations of a migration. This README covers what is specific to Vector.
 
 ## Terms
 
-- **Durable nonce**: a System program nonce account and the transaction that consumes it. What you have today.
+- **Durable nonce**: a System program nonce account and the transaction that consumes it. This is what you have today.
 - **Vector account**: an account of the Vector program at an address derived from the cold key. It stores that key and one nonce.
 - **System PDA**: a second address, derived from the vector account and owned by the System program. It holds the SOL.
 - **Advance**: the instruction that carries the cold key's signature and moves the nonce.
@@ -24,7 +24,7 @@ just setup-programs   # build the Vector program from the pinned commit
 just demo             # start a validator, run every example, shut it down
 ```
 
-To keep a validator up and drive the examples yourself:
+To keep a validator up and run the examples yourself:
 
 ```sh
 just validator-start  # local validator with the Vector program loaded
@@ -32,24 +32,29 @@ just sign-relay       # …then any example below
 just validator-stop
 ```
 
-Vector has no release: no tags, nothing on crates.io or npm, and the program is deployed on no cluster. Everything here is pinned to one commit of [blueshift-gg/vector](https://github.com/blueshift-gg/vector), named once in the `Justfile`. The Rust SDK is a git dependency on it, `just setup-programs` builds the program from it with `cargo build-sbf`, and the part of the TypeScript SDK the examples use is checked in under [`ts/web3js-v3/src/client/`](ts/web3js-v3/src/client), copied from it by `just vendor-ts-client`.
+Vector has no release. It has no tags, nothing on crates.io or npm, and the program is deployed on no cluster. Everything here is pinned to one commit of [blueshift-gg/vector](https://github.com/blueshift-gg/vector). The `Justfile` names that commit once.
+
+- The Rust SDK is a git dependency on that commit.
+- `just setup-programs` builds the program from it with `cargo build-sbf`.
+- The part of the TypeScript SDK the examples use is checked in under [`ts/web3js-v3/src/client/`](ts/web3js-v3/src/client). `just vendor-ts-client` copies it from that commit.
 
 ## Examples
 
 | What | Rust | TypeScript |
 |---|---|---|
-| Sign a SOL transfer with a cold key, relay it after the signing-time blockhash expires, reject an edited relay and a replay | `just sign-relay` | `just ts-sign-relay` |
-| Sign a token withdrawal with a cold key, creating the recipient's token account on the way, and relay it from a hot key | `just token-transfer` | `just ts-token-transfer` |
-| Two cold approvers sign one token withdrawal on separate machines; a relay with one signature is rejected, with both it lands | `just multi-signer` | `just ts-multi-signer` |
-| A relay that lands and fails keeps its nonce, and the same signed action lands later | `just failed-attempt` | `just ts-failed-attempt` |
-| An action signed with a deadline is rejected once that slot has passed | `just deadline` | `just ts-deadline` |
-| Cancel a signed action by landing another one over the same nonce; the cancelled action is then rejected | `just cancel` | `just ts-cancel` |
-| Move a cold key's SOL, tokens, mint and freeze authority, and locked stake to its system PDA in one checked transaction, then use each of them | `just migrate` | `just ts-migrate` |
-| Sign three actions at once, each over its own nonce account, and relay them out of order | `just parallel` | `just ts-parallel` |
+| Sign a SOL transfer with a cold key. Relay it after the signing-time blockhash expires. An edited relay and a replay are rejected. | `just sign-relay` | `just ts-sign-relay` |
+| Sign a token withdrawal with a cold key. The action also creates the recipient's token account. | `just token-transfer` | `just ts-token-transfer` |
+| Two cold approvers sign one token withdrawal on separate machines. A relay with one signature is rejected. With both it lands. | `just multi-signer` | `just ts-multi-signer` |
+| A relay that lands and fails keeps its nonce. The same signed action lands later. | `just failed-attempt` | `just ts-failed-attempt` |
+| An action signed with a deadline is rejected once that slot has passed. | `just deadline` | `just ts-deadline` |
+| Cancel a signed action by landing another one over the same nonce. The cancelled action is then rejected. | `just cancel` | `just ts-cancel` |
+| Move a cold key's SOL, tokens, mint and freeze authority, and locked stake to its system PDA in one checked transaction. Then use each of them. | `just migrate` | `just ts-migrate` |
+| Sign three actions at once, each over its own nonce account. Relay them out of order. | `just parallel` | `just ts-parallel` |
+| Sign on a machine with no network. It receives what the online side prepared, shows it, and signs it. | `just airgapped` | `just ts-airgapped` |
 
 Source: [`rust/src/bin/`](rust/src/bin) and [`ts/web3js-v3/src/`](ts/web3js-v3/src).
 
-The operations in the directory README are calls into the Vector SDK; the shared modules in [`rust/src/`](rust/src) and [`ts/web3js-v3/src/lib/`](ts/web3js-v3/src/lib) hold only what it lacks.
+The operations below are calls into the Vector SDK. The shared modules in [`rust/src/`](rust/src) and [`ts/web3js-v3/src/lib/`](ts/web3js-v3/src/lib) hold only what the SDK lacks.
 
 | Operation | Rust | TypeScript |
 |---|---|---|
@@ -66,25 +71,94 @@ The operations in the directory README are calls into the Vector SDK; the shared
 | Cancel a signed action | `sign_revocation_instruction_ed25519`; `revocation_digest` is the nonce it leaves | `signRevocationInstructionEd25519`; `revocationDigest` is the nonce it leaves |
 | Migrate with both owners signing | a durable nonce transaction carrying `Advance` and `Passthrough`; sign the `Advance` with `AdvanceNonceAccount` as a pre-instruction and the cold key as fee payer | the same, with `signAdvanceInstructionEd25519` |
 | Keep several actions in flight | one nonce account per action: `create_initialize_nonce_instruction`, then sign with `AdvanceSigner { nonce_account }` over `signed_nonce` | one nonce account per action: `createInitializeNonceInstruction`, then sign with `{ nonceAccount }` over `signedNonce` |
+| Sign only a digest offline | `advance_vector_digest` online, sign `signed(&digest)` offline, then `create_advance_instruction` online | `advanceVectorDigest` online, `signDigestEd25519` offline, then `createAdvanceInstruction` online |
 | Build the token instructions | `spl-token-interface`, `spl-associated-token-account-interface` | `@solana-program/token`, converted by `toTransactionInstructions` in `token.ts` |
 
-`sign-relay` sends the same transfer twice: first as a durable nonce transaction, then through Vector, printing what it builds as it goes. Between signing and relaying it waits for a blockhash captured at signing time to expire (150 slots), which is the shortest proof that what the cold key signed outlives one. Set `VECTOR_SKIP_EXPIRY=true` to skip the wait. Before the relay it sends the same signature with the amount doubled, and afterwards it sends the relay a second time; both must be rejected.
+### `sign-relay`
 
-`token-transfer` is the withdrawal most nonce users run: tokens, not SOL. The system PDA holds 1,000 of a Token program mint, the kind USDC is. The cold key signs one action that creates the recipient's token account, with the system PDA paying the rent, and moves 250 into it; the hot key relays it. It costs 32,000 to 36,000 compute units against about 17,000 for a SOL transfer, most of the difference the account creation. The figure moves from run to run because deriving the token account addresses costs more for some keys than for others. Both numbers are measured on a local validator with the program built from the pinned commit; Vector is deployed on no cluster, so there is no mainnet figure to compare them with. The `Passthrough` data grows from 19 bytes to 21, because it holds each instruction's data and account count while the accounts themselves are listed on the instruction.
+Sends the same transfer twice: first as a durable nonce transaction, then through Vector. It prints what it builds at each step.
 
-`multi-signer` is two approvers on one withdrawal. Each cold key has its own vector account and system PDA, and the 1,000 tokens belong to a Token program multisig whose two signers are those system PDAs, so neither approver can move them alone. The instructions are built once with both approvers listed; each then signs its own digest on its own machine, the second one first here, and the hot key puts both signatures into one `Advance`. A relay with one signature is rejected; with both it lands, and each account's nonce moves to the digest its approver signed. It costs about 32,000 compute units.
+1. The cold key signs.
+2. The example waits for a blockhash captured at signing time to expire (150 slots). This shows that what the cold key signed outlives a blockhash. Set `VECTOR_SKIP_EXPIRY=true` to skip the wait.
+3. It relays the same signature with the amount doubled. The relay is rejected.
+4. It relays the real action. It lands.
+5. It relays the same action again. The relay is rejected.
 
-`failed-attempt` shows what a failed relay leaves behind. The cold key signs a transfer the system PDA cannot afford. The relay is sent without simulation, so it lands on chain and fails; the relayer pays the fee, and the nonce is rolled back with everything else. The same two instructions then land once the PDA is funded, with nothing signed again. A durable nonce transaction that landed and failed would have used up its nonce.
+### `token-transfer`
 
-`deadline` signs a transfer that is valid for 20 slots. The example waits past the deadline and relays. The relay is rejected with Vector's `Expired`, no funds move, and the nonce is unchanged.
+A withdrawal of tokens instead of SOL. The system PDA holds 1,000 of a Token program mint, the kind USDC is. The cold key signs one action. The action creates the recipient's token account, with the system PDA paying the rent, and moves 250 tokens into it. The hot key relays it.
 
-`cancel` cancels an action that has already been signed. The cold key signs a transfer and, in the same session, a revocation over the same nonce: an `Advance` with no other instruction. The hot key relays the revocation, which only advances the nonce. The transfer's signature then no longer verifies, so relaying it is rejected and the recipient's balance stays at zero.
+- **Compute units.** It costs 32,000 to 36,000 compute units. A SOL transfer costs about 17,000. Most of the difference is the account creation. The figure changes from run to run, because deriving the token account addresses costs more for some keys than for others.
+- **Where the numbers come from.** Both are measured on a local validator with the program built from the pinned commit. Vector is deployed on no cluster, so there is no mainnet figure.
+- **Size.** The `Passthrough` data grows from 19 bytes to 21. It holds each instruction's data and account count. The accounts themselves are listed on the instruction.
 
-`migrate` is the move itself. A cold key starts out holding SOL and tokens, being the mint and freeze authority of a mint, and being the staker, withdrawer, and lockup custodian of a stake account. One transaction hands all of it to the key's system PDA. Then the cold key signs one digest, and the PDA spends SOL, sends tokens, mints, freezes a token account, and withdraws from the locked stake. The migration costs 71,000 to 73,000 compute units and the follow-up about 46,000.
+### `multi-signer`
 
-The migration is "checked". It is a durable nonce transaction signed by the cold key, the last one it needs, and inside it is an `Advance` signed by the same key that lets the system PDA sign. Both signatures are required: the stake program's `AuthorizeChecked` and `SetLockupChecked` want the new authority to sign, and so the migration fails, moving nothing, if the PDA cannot act. The example shows this first: the cold key sends the same handover on its own, without the system PDA signing, and it is rejected with a missing signature.
+Two approvers on one withdrawal. Each cold key has its own vector account and system PDA. The 1,000 tokens belong to a Token program multisig whose two signers are those system PDAs, so neither approver can move them alone.
 
-`parallel` signs three transfers in one session and relays them in a different order. A vector account holds one nonce value, so actions signed over it land one after the other. Here each transfer is signed over its own nonce account, a separate small account that holds a nonce of its own, and each lands on its own. The vector account's own nonce does not move.
+1. The instructions are built once, with both approvers listed.
+2. Each approver signs its own digest on its own machine. Here the second approver signs first.
+3. The hot key puts both signatures into one `Advance`.
+4. A relay with one signature is rejected.
+5. A relay with both lands. Each account's nonce moves to the digest its approver signed.
+
+It costs about 32,000 compute units.
+
+### `failed-attempt`
+
+Shows what a failed relay leaves behind.
+
+1. The cold key signs a transfer the system PDA cannot afford.
+2. The relay is sent without simulation, so it lands on chain and fails. The relayer pays the fee. The nonce is rolled back with everything else.
+3. The system PDA is funded.
+4. The same two instructions are relayed again and land. Nothing is signed again.
+
+A durable nonce transaction that landed and failed would have used up its nonce.
+
+### `deadline`
+
+Signs a transfer that is valid for 20 slots. The example waits past the deadline and relays. The relay is rejected with Vector's `Expired`. No funds move and the nonce is unchanged.
+
+### `cancel`
+
+Cancels an action that has already been signed.
+
+1. The cold key signs a transfer.
+2. In the same session it signs a revocation over the same nonce. A revocation is an `Advance` with no other instruction.
+3. The hot key relays the revocation. It only advances the nonce.
+4. The transfer is relayed. Its signature no longer verifies, so it is rejected. The recipient's balance stays at zero.
+
+### `migrate`
+
+Moves everything a cold key controls to its system PDA. The cold key starts out with:
+
+- SOL and tokens.
+- The mint and freeze authority of a mint.
+- The staker, withdrawer, and lockup custodian roles of a stake account.
+
+One transaction hands all of it to the key's system PDA. Then the cold key signs one digest, and the PDA spends SOL, sends tokens, mints, freezes a token account, and withdraws from the locked stake. The migration costs 71,000 to 73,000 compute units. The follow-up costs about 46,000.
+
+The migration is "checked":
+
+- It is a durable nonce transaction signed by the cold key. This is the last one the cold key needs.
+- Inside it is an `Advance` signed by the same key that lets the system PDA sign.
+- Both signatures are required. The stake program's `AuthorizeChecked` and `SetLockupChecked` require the new authority to sign. If the PDA cannot act, the migration fails and nothing moves.
+
+The example shows the failure first. The cold key sends the same handover on its own, without the system PDA signing. It is rejected with a missing signature.
+
+### `parallel`
+
+Signs three transfers in one session and relays them in a different order. A vector account holds one nonce value, so actions signed over it land one after the other. Here each transfer is signed over its own nonce account. A nonce account is a separate small account that holds a nonce of its own. Each transfer lands on its own. The vector account's own nonce does not move.
+
+### `airgapped`
+
+Splits the flow into three steps: prepare online, review and sign offline, relay online.
+
+1. The online side reads the nonce, builds the `Passthrough` instruction that holds the transfer, and computes the 32-byte digest.
+2. The offline step is a function that is not given a connection, so it cannot make a network call. It receives only the digest. The key signs 39 bytes: the text `vector:` followed by the digest. The step prints those bytes, as a hardware wallet does, and hands back the 64-byte signature.
+3. The online side puts the signature into an `Advance` instruction and relays it with the `Passthrough`.
+
+A digest is a hash, so the transfer cannot be read from it. The operator relies on the online side to have computed the digest from the intended action.
 
 ## The two instructions
 
@@ -95,59 +169,67 @@ relay transaction            signed by the hot relayer, fresh blockhash, pays th
    └─ the action             an ordinary System transfer from the system PDA
 ```
 
-There is no inner message. The cold key signs a digest of the transaction's instructions as the program will read them back from the instructions sysvar: every top-level instruction, in order, with only the signature itself cut out. `Advance` checks the signature against that digest and stores the digest as the account's next nonce. `Passthrough` then checks that an `Advance` naming the same account came earlier in the transaction, and runs the action by CPI with the system PDA as signer.
+There is no inner message.
+
+- **The cold key signs a digest of the transaction's instructions.** The program reads the instructions back from the instructions sysvar: every top-level instruction, in order, with only the signature itself cut out.
+- **`Advance` checks the signature against that digest.** It stores the digest as the account's next nonce.
+- **`Passthrough` checks that an `Advance` naming the same account came earlier in the transaction.** Then it runs the action by CPI with the system PDA as signer.
 
 What the cold key signs is 39 bytes: the text `vector:` followed by the digest.
 
 ## What crosses the air gap
 
-The cold side needs the nonce value and nothing else from the network. What it hands the relayer is the two instructions, `Advance` and `Passthrough`, as `sign_advance_instruction_ed25519` and `create_system_passthrough_instruction` return them. The SDK defines no file format for the handoff, so serialize them however your air gap requires.
+The cold side needs one thing from the network: the nonce value. It hands the relayer the two instructions, `Advance` and `Passthrough`, as `sign_advance_instruction_ed25519` and `create_system_passthrough_instruction` return them.
 
-The relayer cannot change the amount, the recipient, or the nonce, and cannot add, drop, or reorder an instruction, without invalidating the signature. It can choose when to relay, with which blockhash, from which fee payer, and with what compute budget.
+The cold side can also receive only the digest. `airgapped` does this. The online side builds the `Passthrough` and computes the digest. The cold side signs `vector:` and the digest, and returns only the 64-byte signature. The online side builds the `Advance` from it with `create_advance_instruction`. In this form the cold side cannot check the action.
 
-The next nonce is known before anything is sent because it is the digest the cold key signed: `sha256(sha256(instructions) || current nonce || vector account)`. That is what lets a chain of actions be signed up front, each valid only after the one before, and it is what the examples check after relaying.
+The SDK defines no file format for the handoff. Serialize the bytes in whatever way your air gap requires.
+
+The relayer cannot change the amount, the recipient, or the nonce. It cannot add, drop, or reorder an instruction. Any such change invalidates the signature. It chooses when to relay, the blockhash, the fee payer, and the compute budget.
+
+The next nonce is known before anything is sent. It is the digest the cold key signed: `sha256(sha256(instructions) || current nonce || vector account)`. Because of this, you can sign a chain of actions up front, each valid only after the one before. The examples check this value after relaying.
 
 ## Common gotchas
 
-**There are two addresses, and the SOL goes to the second.** The vector account belongs to the Vector program, so it cannot be the source of a System transfer. The system PDA can, and `create_system_passthrough_instruction` signs as it. SOL sent to the vector account by mistake is not lost, but it leaves only through the program's `Withdraw` or `Close` instruction.
+**There are two addresses. Send the SOL to the second.** The vector account belongs to the Vector program, so it cannot be the source of a System transfer. The system PDA can, and `create_system_passthrough_instruction` signs as it. SOL sent to the vector account by mistake is not lost. It leaves only through the program's `Withdraw` or `Close` instruction.
 
-**The vector account has to exist before the cold key signs.** The nonce lives in it, and its first value is derived from a slot hash at creation, so it cannot be computed ahead. Anyone can create the account for any key and pay its rent; the cold key does not sign. Because of that, the account existing says nothing about who created it.
+**Create the vector account before the cold key signs.** The nonce lives in it. Its first value is derived from a slot hash at creation, so it cannot be computed ahead. Anyone can create the account for any key and pay its rent. The cold key does not sign. So the account existing says nothing about who created it.
 
-**The signature does not expire unless you say so.** `sign_advance_instruction_ed25519` signs an expiry slot of never, which matches a durable nonce transaction. It also means a relay that fails, which rolls back the nonce with everything else, can be sent again later. `Advance` takes a last valid slot for this: in TypeScript it is the trailing `validUntil` argument of the same function; in Rust, build the digest with `advance_message` and `signer_digest` and the instruction with `create_multi_advance_instruction`. `deadline` does both. The deadline is a slot, not a time.
+**The signature does not expire unless you sign an expiry.** `sign_advance_instruction_ed25519` signs an expiry slot of never, which matches a durable nonce transaction. A relay that fails rolls back the nonce with everything else, so it can be sent again later. `Advance` takes a last valid slot to limit this. In TypeScript it is the trailing `validUntil` argument of the same function. In Rust, build the digest with `advance_message` and `signer_digest`, and the instruction with `create_multi_advance_instruction`. `deadline` does both. The deadline is a slot, not a time.
 
-**Every rejection is `MissingRequiredSignature`.** A replay, an edited amount, and an instruction the relayer added all fail the same way: the digest the program rebuilds is not the one that was signed. There is no custom error code to tell them apart.
+**Every rejection is `MissingRequiredSignature`.** A replay, an edited amount, and an instruction the relayer added all fail the same way. The digest the program rebuilds is not the one that was signed. There is no custom error code to tell them apart.
 
-**The relayer cannot add a Compute Budget instruction.** The digest covers every top-level instruction. On a v1 transaction that is not a restriction, because the limits and the priority fee are fields of the message and the digest does not cover them. On a legacy transaction they are instructions, so the cold key has to sign them in.
+**The relayer cannot add a Compute Budget instruction.** The digest covers every top-level instruction. On a v1 transaction this does not matter. The limits and the priority fee are fields of the message, and the digest does not cover them. On a legacy transaction they are instructions, so the cold key has to sign them in.
 
-**Unset v1 limits are zero.** The compute unit limit and the loaded-accounts limit have to be stated. The SDK's `createV1Transaction` defaults to the maximum of each; the examples request 200,000 compute units and 4 MB. A SOL transfer uses about 17,000 compute units, a token transfer that creates the recipient's account 32,000 to 36,000, and both load the 580 KB program.
+**Unset v1 limits are zero.** State the compute unit limit and the loaded-accounts limit. The SDK's `createV1Transaction` defaults to the maximum of each. The examples request 200,000 compute units and 4 MB. A SOL transfer uses about 17,000 compute units. A token transfer that creates the recipient's account uses 32,000 to 36,000. Both load the 580 KB program.
 
-**The cold key signs a hash.** A hardware wallet shows `vector:` and 32 bytes, not the transfer. `verify_advance_signature` in the Rust SDK checks a signature against a set of instructions offline, with the program's own code, and returns the next nonce. The TypeScript SDK has `verifyAdvanceTransaction`, which is not among the vendored files.
+**The cold key signs a hash.** A hardware wallet shows `vector:` and 32 bytes, not the transfer. `airgapped` shows the same. `verify_advance_signature` in the Rust SDK checks a signature against a set of instructions offline, with the program's own code, and returns the next nonce. The TypeScript SDK has `verifyAdvanceTransaction`, which is not among the vendored files.
 
-**Name the fee payer only if the action does.** The digest covers the fee payer when it is also an account of a signed instruction, a refund to the relayer for example. Pass it as the last argument of the signing functions in that case, and only that key can relay. In these examples it is not, so any funded key can.
+**Name the fee payer only if the action does.** The digest covers the fee payer when it is also an account of a signed instruction, a refund to the relayer for example. In that case, pass it as the last argument of the signing functions. Then only that key can relay. In these examples it is not, so any funded key can relay.
 
-**Each approver has its own account and its own nonce.** Two approvers are two vector accounts and two system PDAs. Each signs a different digest, the shared message combined with its own nonce and address, and each account's nonce advances separately. An action needs both only if something it touches requires both to sign, such as the Token multisig in `multi-signer`.
+**Each approver has its own account and its own nonce.** Two approvers are two vector accounts and two system PDAs. Each signs a different digest: the shared message combined with its own nonce and address. Each account's nonce advances separately. An action needs both only if something it touches requires both to sign, such as the Token multisig in `multi-signer`.
 
-**The signer list is fixed before anyone signs.** Every approver's digest covers the full list of signers in the `Advance` instruction and their order, so an approver cannot be added, dropped, or swapped after the first signature, and the signatures go into the instruction in that same order. A transaction can also carry only one `Advance`: all approvers go into it.
+**Fix the signer list before anyone signs.** Every approver's digest covers the full list of signers in the `Advance` instruction and their order. An approver cannot be added, dropped, or swapped after the first signature. The signatures go into the instruction in that same order. A transaction can carry only one `Advance`, so all approvers go into it.
 
 **One-call signing is for one signer.** `sign_advance_instruction_ed25519` builds, signs, and returns an `Advance` for a single key. For several approvers on separate machines, use `advance_message`, `signer_digest`, and `create_multi_advance_instruction`, as `multi-signer` does.
 
-**A revocation has to be signed by the cold key too, and sent alone.** Nothing online can advance the nonce on its own. Cancelling means relaying `sign_revocation_instruction_ed25519`'s `Advance`, which needs the cold key's signature. If it is signed in the same session as the action, the cold key does not have to come back online to cancel. It was signed as the only instruction of its transaction, so it has to be relayed that way.
+**A revocation has to be signed by the cold key too, and sent alone.** Nothing online can advance the nonce on its own. To cancel, relay the `Advance` from `sign_revocation_instruction_ed25519`. It needs the cold key's signature. Sign it in the same session as the action, and the cold key does not have to come back online to cancel. It was signed as the only instruction of its transaction, so relay it that way.
 
-**Everything goes to the system PDA, authorities included.** Both the vector account and its system PDA can sign through `Passthrough`, so either could be a stake or mint authority. `migrate` uses the system PDA for all of it. It already has to hold the SOL, because the vector account cannot be the source of a System transfer, and one address for funds and authorities is simpler to operate and to audit.
+**Move everything to the system PDA, authorities included.** Both the vector account and its system PDA can sign through `Passthrough`, so either could be a stake or mint authority. `migrate` uses the system PDA for all of it. The system PDA already has to hold the SOL, because the vector account cannot be the source of a System transfer. One address for funds and authorities is simpler to operate and to audit.
 
-**A Passthrough can carry another signer.** In the migration the instructions need two signers: the system PDA, which the program signs for, and the cold key itself as the current owner. The cold key signs the transaction, and `Passthrough` passes that on to the instructions inside. Because the cold key is the fee payer and also an account of those instructions, it has to be given as the fee payer when signing the `Advance`. `AdvanceNonceAccount` is given as the instruction that comes before it, since the digest covers every instruction in the transaction.
+**A `Passthrough` can carry another signer.** In the migration the instructions need two signers: the system PDA, which the program signs for, and the cold key as the current owner. The cold key signs the transaction, and `Passthrough` passes that on to the instructions inside. The cold key is the fee payer and also an account of those instructions, so give it as the fee payer when signing the `Advance`. Give `AdvanceNonceAccount` as the instruction that comes before it, because the digest covers every instruction in the transaction.
 
-**A lockup custodian is one more authority to move.** While a stake lockup is in force, changing the withdrawer or withdrawing needs the custodian's signature as well. `migrate` moves the withdrawer while the cold key is still custodian, then moves the custodian, in that order.
+**A lockup custodian is one more authority to move.** While a stake lockup is in force, changing the withdrawer or withdrawing also needs the custodian's signature. `migrate` moves the withdrawer while the cold key is still custodian, then moves the custodian.
 
 **One nonce, one action in flight.** A vector account holds one nonce, so a second action signed over it is valid only after the first lands. For actions that land independently, create nonce accounts and sign each action over a different one, as `parallel` does. A nonce account cannot be used in the slot it was created in. The nonce that goes into the digest is `signed_nonce`: a hash of the nonce account's nonce and the vector account's own nonce.
 
-**The system PDA pays rent, so keep it in SOL.** It is a System-owned address with lamports, so a `Passthrough` can carry `CreateAssociatedTokenAccountIdempotent` with the system PDA as payer, which is how `token-transfer` creates the recipient's account. A system PDA that holds only tokens cannot do that. The token accounts belong to the system PDA, not to the vector account.
+**The system PDA pays rent, so keep SOL in it.** It is a System-owned address with lamports. A `Passthrough` can carry `CreateAssociatedTokenAccountIdempotent` with the system PDA as payer. `token-transfer` creates the recipient's account this way. A system PDA that holds only tokens cannot do that. The token accounts belong to the system PDA, not to the vector account.
 
-**No token client is written for `@solana/web3.js` 3.** `@solana/spl-token` still requires web3.js 1, so the TypeScript example builds its token instructions with `@solana-program/token`, the `@solana/kit` client. web3.js 3 is built on kit and its own compiler accepts kit instructions, but the Vector SDK's builders take only `TransactionInstruction`, and web3.js does not export its converter. [`ts/web3js-v3/src/lib/token.ts`](ts/web3js-v3/src/lib/token.ts) has a hand-written one, `toTransactionInstructions`, until one of the two changes.
+**No token client is written for `@solana/web3.js` 3.** `@solana/spl-token` still requires web3.js 1. So the TypeScript examples build their token instructions with `@solana-program/token`, the `@solana/kit` client. web3.js 3 is built on kit and its own compiler accepts kit instructions. The Vector SDK's builders take only `TransactionInstruction`, and web3.js does not export its converter. [`ts/web3js-v3/src/lib/token.ts`](ts/web3js-v3/src/lib/token.ts) has a hand-written one, `toTransactionInstructions`, until one of the two changes.
 
-**The TypeScript SDK is not on npm and targets `@solana/web3.js` 3, not `@solana/kit`.** [`scripts/vendor-ts-client.sh`](scripts/vendor-ts-client.sh) copies the six source files the Ed25519 scheme needs out of the pinned commit. The SDK's index and its offline verifier import every signature scheme, and with them the post-quantum libraries; the examples need neither. On crates.io, `vector-core` is an unrelated project, so the Rust SDK is a git dependency.
+**The TypeScript SDK is not on npm and targets `@solana/web3.js` 3, not `@solana/kit`.** [`scripts/vendor-ts-client.sh`](scripts/vendor-ts-client.sh) copies the six source files the Ed25519 scheme needs out of the pinned commit. The SDK's index and its offline verifier import every signature scheme, and with them the post-quantum libraries. The examples need neither. On crates.io, `vector-core` is an unrelated project, so the Rust SDK is a git dependency.
 
-**The program builds for SBPF v0.** `cargo build-sbf` 4.4 targets SBPF v3 by default, under which the program's dependencies fail to link their syscalls. `scripts/setup-programs.sh` passes `--arch v0`, as the Vector README says to.
+**The program builds for SBPF v0.** `cargo build-sbf` 4.4 targets SBPF v3 by default. Under v3 the program's dependencies fail to link their syscalls. `scripts/setup-programs.sh` passes `--arch v0`, as the Vector README says to.
 
 ## Version requirements
 
@@ -185,7 +267,20 @@ just demo   # every example against a fresh validator; each checks its own resul
 just check  # format, lint, typecheck, and the offline tests
 ```
 
-The offline tests sign one fixed transfer in both languages and assert the same `Advance` data and the same next nonce; [`rust/tests/wire.rs`](rust/tests/wire.rs) and [`ts/web3js-v3/test/wire.test.ts`](ts/web3js-v3/test/wire.test.ts) hold the same expected values. Unlike a compiled message, the digest does not depend on how a library orders accounts, so the two SDKs agree byte for byte and an action signed in one language relays from the other. The examples are the live tests: each exits non-zero unless the relay landed, the funds arrived, the nonce advanced to the value computed at signing time, and a relay with the amount edited and a replay were both rejected; `multi-signer` requires the one-signature relay to be rejected and both nonces to advance, `failed-attempt` requires the first relay to fail on chain with the nonce unchanged, `deadline` requires the late relay to be rejected with the nonce unchanged, `cancel` requires the cancelled action to be rejected with the funds unmoved, and `migrate` requires the handover without the new owner to be rejected, and checks every balance, every authority, and the lockup after each of its two transactions; `parallel` requires all three transfers to land out of order with each nonce account advanced. CI runs `just check` and `just demo`.
+CI runs `just check` and `just demo`.
+
+**Offline tests.** They sign one fixed transfer in both languages and assert the same `Advance` data and the same next nonce. [`rust/tests/wire.rs`](rust/tests/wire.rs) and [`ts/web3js-v3/test/wire.test.ts`](ts/web3js-v3/test/wire.test.ts) hold the same expected values. Unlike a compiled message, the digest does not depend on how a library orders accounts. So the two SDKs agree byte for byte, and an action signed in one language relays from the other.
+
+**Live tests.** The examples are the live tests. Each exits non-zero unless the relay landed, the funds arrived, and the nonce advanced to the value computed at signing time. Some require more:
+
+- `sign-relay`: a relay with the amount edited and a replay are both rejected.
+- `multi-signer`: the one-signature relay is rejected, and both nonces advance.
+- `failed-attempt`: the first relay fails on chain with the nonce unchanged.
+- `deadline`: the late relay is rejected with the nonce unchanged.
+- `cancel`: the cancelled action is rejected with the funds unmoved.
+- `migrate`: the handover without the new owner is rejected. Every balance, every authority, and the lockup are checked after each of its two transactions.
+- `parallel`: all three transfers land out of order, with each nonce account advanced.
+- `airgapped`: the transfer signed offline lands.
 
 ## Layout
 
@@ -200,7 +295,14 @@ ts/web3js-v3/test/          offline tests
 scripts/                    validator, program build, and SDK vendoring
 ```
 
-Runnable examples are separate from the code they share. A file directly under `src/bin/` or `src/` is an entry point: it runs top to bottom and has a `just` recipe. The library modules mirror each other and `nonce-migration/anza`: `cluster` connects, funds keys, sends v1 transactions, and checks the program is deployed; `durable_nonce` (`durable-nonce` in TypeScript) is the durable nonce flow for comparison; `token` holds the token helpers the examples need, which in Rust includes the mint setup and in TypeScript the conversion of kit instructions; `vector`, in Rust only, reads the nonce of a vector account and of a nonce account, which the TypeScript SDK does itself.
+Runnable examples are separate from the code they share. A file directly under `rust/src/bin/` or `ts/web3js-v3/src/` is an entry point. It runs top to bottom and has a `just` recipe.
+
+The library modules have matching names in both languages, and match `nonce-migration/anza`:
+
+- `cluster` connects, funds keys, sends v1 transactions, and checks the program is deployed.
+- `durable_nonce` (`durable-nonce` in TypeScript) is the durable nonce flow, for comparison.
+- `token` holds the token helpers the examples need. In Rust that includes the mint setup. In TypeScript it includes the conversion of kit instructions.
+- `vector`, in Rust only, reads the nonce of a vector account and of a nonce account. The TypeScript SDK does this itself.
 
 ## Additional resources
 

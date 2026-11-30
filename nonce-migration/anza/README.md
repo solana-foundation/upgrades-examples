@@ -1,17 +1,17 @@
 # anza
 
-Working examples for the [programmatic signer](https://www.solana-program.com/docs/programmatic-signer), Anza's replacement for durable nonce transactions, in Rust and TypeScript: signing an action with a cold key that never goes online, relaying it later from a hot key, and reading back what happened.
+Working examples for the [programmatic signer](https://www.solana-program.com/docs/programmatic-signer), Anza's replacement for durable nonce transactions, in Rust and TypeScript. Each example signs an action with a cold key that never goes online, relays it later from a hot key, and reads back the result.
 
-Every example runs against a local `solana-test-validator` from Anza CLI 4.4.1 with the three programs and Lighthouse loaded, and the whole suite is exercised in CI. What changes from a durable nonce transaction, the five operations a migration consists of, and what is still to come are in the [directory README](../README.md); this one is the Anza specifics.
+Every example runs against a local `solana-test-validator` from Anza CLI 4.4.1, with the three programs and Lighthouse loaded. CI runs all of them. The [directory README](../README.md) explains what changes from a durable nonce transaction and the five operations of a migration. This README covers what is specific to Anza.
 
 ## Terms
 
-- **Durable nonce**: a System program nonce account and the transaction that consumes it. What you have today.
-- **SPL nonce**: an account of the new SPL Nonce program, holding the value an action consumes.
+- **Durable nonce**: a System program nonce account and the transaction that consumes it. This is what you have today.
+- **SPL nonce**: an account of the new SPL Nonce program. It holds the value an action consumes.
 - **Execution message**: the action, as the PDA would send it.
-- **Authorization message**: what the cold key signs; it wraps the execution message.
+- **Authorization message**: what the cold key signs. It wraps the execution message.
 
-The names are Anza's, as its docs and CLI use them. "Run" below means an action taking effect; "execute" is kept for the `Execute` instruction and the Executor program.
+The names are Anza's, as its docs and CLI use them. Below, "run" means an action taking effect. "Execute" is used only for the `Execute` instruction and the Executor program.
 
 ## Quick start
 
@@ -22,7 +22,7 @@ just setup-programs   # build the Signer, Executor, and Nonce programs from the 
 just demo             # start a validator, run every example, shut it down
 ```
 
-To keep a validator up and drive the examples yourself:
+To keep a validator up and run the examples yourself:
 
 ```sh
 just validator-start  # local validator with the three programs and Lighthouse loaded
@@ -30,24 +30,30 @@ just sign-relay       # …then any example below
 just validator-stop
 ```
 
-The examples use the released clients: [`@solana-program/ed25519-programmatic-signer`](https://www.npmjs.com/package/@solana-program/ed25519-programmatic-signer) from npm and the `spl-ed25519-signer`, `spl-message-executor`, and `spl-nonce` client and interface crates from crates.io. The programs have no binary release, so `just setup-programs` builds them with `cargo build-sbf` from the commit the Rust crates were released at, the [`signer-client@v1.0.0`](https://github.com/solana-program/ed25519-programmatic-signer/tree/signer-client%40v1.0.0) tag, named once in the `Justfile`.
+The examples use the released clients:
+
+- [`@solana-program/ed25519-programmatic-signer`](https://www.npmjs.com/package/@solana-program/ed25519-programmatic-signer) from npm.
+- The `spl-ed25519-signer`, `spl-message-executor`, and `spl-nonce` client and interface crates from crates.io.
+
+The programs have no binary release. `just setup-programs` builds them with `cargo build-sbf` from the commit the Rust crates were released at, the [`signer-client@v1.0.0`](https://github.com/solana-program/ed25519-programmatic-signer/tree/signer-client%40v1.0.0) tag. The `Justfile` names that commit once.
 
 ## Examples
 
 | What | Rust | TypeScript |
 |---|---|---|
-| Sign a SOL transfer with a cold key, relay it after the signing-time blockhash expires, reject a replay | `just sign-relay` | `just ts-sign-relay` |
-| Sign a token withdrawal with a cold key, creating the recipient's token account on the way, and relay it from a hot key | `just token-transfer` | `just ts-token-transfer` |
-| Two cold approvers sign one token withdrawal on separate machines; a relay with one signature is rejected, with both it lands | `just multi-signer` | `just ts-multi-signer` |
-| A relay that lands and fails keeps its nonce, and the same signed action lands later | `just failed-attempt` | `just ts-failed-attempt` |
-| An action signed with a deadline is rejected once that slot has passed | `just deadline` | `just ts-deadline` |
-| Cancel a signed action by landing another one over the same nonce; the cancelled action is then rejected | `just cancel` | `just ts-cancel` |
-| Move a cold key's SOL, tokens, mint and freeze authority, and locked stake to its PDA in one checked transaction, then use each of them | `just migrate` | `just ts-migrate` |
-| Sign three actions at once, each over its own nonce account, and relay them out of order | `just parallel` | `just ts-parallel` |
+| Sign a SOL transfer with a cold key. Relay it after the signing-time blockhash expires. An edited relay and a replay are rejected. | `just sign-relay` | `just ts-sign-relay` |
+| Sign a token withdrawal with a cold key. The action also creates the recipient's token account. | `just token-transfer` | `just ts-token-transfer` |
+| Two cold approvers sign one token withdrawal on separate machines. A relay with one signature is rejected. With both it lands. | `just multi-signer` | `just ts-multi-signer` |
+| A relay that lands and fails keeps its nonce. The same signed action lands later. | `just failed-attempt` | `just ts-failed-attempt` |
+| An action signed with a deadline is rejected once that slot has passed. | `just deadline` | `just ts-deadline` |
+| Cancel a signed action by landing another one over the same nonce. The cancelled action is then rejected. | `just cancel` | `just ts-cancel` |
+| Move a cold key's SOL, tokens, mint and freeze authority, and locked stake to its PDA in one checked transaction. Then use each of them. | `just migrate` | `just ts-migrate` |
+| Sign three actions at once, each over its own nonce account. Relay them out of order. | `just parallel` | `just ts-parallel` |
+| Sign on a machine with no network. It receives what the online side prepared, shows it, and signs it. | `just airgapped` | `just ts-airgapped` |
 
 Source: [`rust/src/bin/`](rust/src/bin) and [`ts/kit/src/`](ts/kit/src).
 
-The five operations in the directory README are mostly calls into the official clients; the shared modules in [`rust/src/`](rust/src) and [`ts/kit/src/lib/`](ts/kit/src/lib) hold only what those clients lack.
+The operations below are mostly calls into the official clients. The shared modules in [`rust/src/`](rust/src) and [`ts/kit/src/lib/`](ts/kit/src/lib) hold only what those clients lack.
 
 | Operation | Rust | TypeScript |
 |---|---|---|
@@ -63,24 +69,89 @@ The five operations in the directory README are mostly calls into the official c
 | Cancel a signed action | `execution_message` with no instructions over the same nonce, signed and relayed like any action | `executionMessage` with an empty plan over the same nonce, signed and relayed like any action |
 | Migrate with both owners signing | a durable nonce transaction carrying `Submit`, with the cold key marked as a signer of it | the same, with `upgradeRoleToSigner` on the cold key's `Submit` account |
 | Keep several actions in flight | one nonce account per action, each made with `spl_nonce::create_nonce_account` | one nonce account per action, each made with `createNonceAccount` |
+| Review a message before signing it offline | `wincode::deserialize` for each message, `Instruction::try_from_bytes` from the Executor interface for `Execute` | `getCompiledTransactionMessageDecoder` and `decompileTransactionMessage` for each message, `parseExecuteInstruction` for `Execute` |
 
-`sign-relay` sends the same transfer twice: first as a durable nonce transaction, then through the programmatic signer, printing what it builds as it goes. Between signing and relaying it waits for a blockhash captured at signing time to expire (150 slots), which is the shortest proof that the signed authorization outlives one. It then relays the authorization with the amount edited, which the Signer refuses, before relaying the real one and replaying it, which the Executor refuses. Set `PSIGNER_SKIP_EXPIRY=true` to skip the wait.
+### `sign-relay`
 
-`token-transfer` is the withdrawal most nonce users run: tokens, not SOL. The PDA holds 1,000 of a Token program mint, the kind USDC is. The cold key signs one action that creates the recipient's token account, with the PDA paying the rent, and moves 250 into it; the hot key relays it. It costs about 90,000 compute units against roughly 54,000 for a SOL transfer, most of it the account creation. It does not wait for a blockhash to expire; `sign-relay` already shows that.
+Sends the same transfer twice: first as a durable nonce transaction, then through the programmatic signer. It prints what it builds at each step.
 
-`multi-signer` is two approvers on one withdrawal. Each cold key has its own PDA, and the 1,000 tokens belong to a Token program multisig whose two signers are those PDAs, so neither approver can move them alone. One authorization message names both cold keys; each signs the same bytes on its own machine, the second one first here, and the hot key puts the two signatures in the message's signer order. A relay with one signature is rejected with the Signer's `MissingSignature`; with both it lands, and both PDAs are promoted for the one `TransferChecked`. It costs about 132,000 compute units, and the authorization message is 760 bytes.
+1. The cold key signs the authorization.
+2. The example waits for a blockhash captured at signing time to expire (150 slots). This shows the signed authorization outlives a blockhash. Set `PSIGNER_SKIP_EXPIRY=true` to skip the wait.
+3. It relays the authorization with the amount edited. The Signer rejects it.
+4. It relays the real authorization. It lands.
+5. It relays the same authorization again. The Executor rejects it.
 
-`failed-attempt` shows what a failed relay leaves behind. The cold key signs a transfer the PDA cannot afford. The relay is sent without simulation, so it lands on chain and fails; the relayer pays the fee, and the nonce is rolled back with everything else. The same signed bytes then land once the PDA is funded, with nothing signed again. A durable nonce transaction that landed and failed would have used up its nonce.
+### `token-transfer`
 
-`deadline` signs a transfer that is valid for 20 slots. The example waits past the deadline and relays. The relay is rejected with Lighthouse's `AssertionFailed`, no funds move, and the nonce is unchanged.
+A withdrawal of tokens instead of SOL. The PDA holds 1,000 of a Token program mint, the kind USDC is. The cold key signs one action. The action creates the recipient's token account, with the PDA paying the rent, and moves 250 tokens into it. The hot key relays it.
 
-`cancel` cancels an action that has already been signed. The cold key signs a transfer and, in the same session, a cancellation over the same nonce: an authorization whose execution message has no instructions. The hot key relays the cancellation, which only advances the nonce. The transfer is then rejected with the Executor's `NonceMismatch`, and the recipient's balance stays at zero.
+It costs about 90,000 compute units. A SOL transfer costs about 54,000. Most of the difference is the account creation. This example does not wait for a blockhash to expire, because `sign-relay` already shows that.
 
-`migrate` is the move itself. A cold key starts out holding SOL and tokens, being the mint and freeze authority of a mint, and being the staker, withdrawer, and lockup custodian of a stake account. One transaction hands all of it to the key's PDA. Then the cold key signs one authorization, and the PDA spends SOL, sends tokens, mints, freezes a token account, and withdraws from the locked stake. The migration costs 145,000 to 149,000 compute units and the follow-up about 120,000.
+### `multi-signer`
 
-The migration is "checked", which is how the upstream docs say to do it. It is a durable nonce transaction signed by the cold key, the last one it needs, and inside it is an authorization from the same key that lets the PDA sign. Both signatures are required: the stake program's `AuthorizeChecked` and `SetLockupChecked` want the new authority to sign, and so the migration fails, moving nothing, if the PDA cannot act. The example shows this first: the cold key sends the same handover on its own, without the PDA signing, and it is rejected with a missing signature.
+Two approvers on one withdrawal. Each cold key has its own PDA. The 1,000 tokens belong to a Token program multisig whose two signers are those PDAs, so neither approver can move them alone.
 
-`parallel` signs three transfers in one session and relays them in a different order. A nonce account holds one nonce value, so actions signed over the same one land one after the other. Here each transfer names its own nonce account, all with the same PDA as authority, and each lands on its own.
+1. One authorization message names both cold keys.
+2. Each key signs the same bytes on its own machine. Here the second key signs first.
+3. The hot key puts the two signatures in the message's signer order.
+4. A relay with one signature is rejected with the Signer's `MissingSignature`.
+5. A relay with both lands. Both PDAs are promoted to signers for the one `TransferChecked`.
+
+It costs about 132,000 compute units. The authorization message is 760 bytes.
+
+### `failed-attempt`
+
+Shows what a failed relay leaves behind.
+
+1. The cold key signs a transfer the PDA cannot afford.
+2. The relay is sent without simulation, so it lands on chain and fails. The relayer pays the fee. The nonce is rolled back with everything else.
+3. The PDA is funded.
+4. The same signed bytes are relayed again and land. Nothing is signed again.
+
+A durable nonce transaction that landed and failed would have used up its nonce.
+
+### `deadline`
+
+Signs a transfer that is valid for 20 slots. The example waits past the deadline and relays. The relay is rejected with Lighthouse's `AssertionFailed`. No funds move and the nonce is unchanged.
+
+### `cancel`
+
+Cancels an action that has already been signed.
+
+1. The cold key signs a transfer.
+2. In the same session it signs a cancellation over the same nonce. A cancellation is an authorization whose execution message has no instructions.
+3. The hot key relays the cancellation. It only advances the nonce.
+4. The transfer is relayed and rejected with the Executor's `NonceMismatch`. The recipient's balance stays at zero.
+
+### `migrate`
+
+Moves everything a cold key controls to its PDA. The cold key starts out with:
+
+- SOL and tokens.
+- The mint and freeze authority of a mint.
+- The staker, withdrawer, and lockup custodian roles of a stake account.
+
+One transaction hands all of it to the key's PDA. Then the cold key signs one authorization, and the PDA spends SOL, sends tokens, mints, freezes a token account, and withdraws from the locked stake. The migration costs 145,000 to 149,000 compute units. The follow-up costs about 120,000.
+
+The migration is "checked", which is how the upstream docs say to do it:
+
+- It is a durable nonce transaction signed by the cold key. This is the last one the cold key needs.
+- Inside it is an authorization from the same key that lets the PDA sign.
+- Both signatures are required. The stake program's `AuthorizeChecked` and `SetLockupChecked` require the new authority to sign. If the PDA cannot act, the migration fails and nothing moves.
+
+The example shows the failure first. The cold key sends the same handover on its own, without the PDA signing. It is rejected with a missing signature.
+
+### `parallel`
+
+Signs three transfers in one session and relays them in a different order. A nonce account holds one nonce value, so actions signed over the same account land one after the other. Here each transfer names its own nonce account. All three accounts have the same PDA as authority. Each transfer lands on its own.
+
+### `airgapped`
+
+Splits the flow into three steps: prepare online, review and sign offline, relay online.
+
+1. The online side builds the unsigned authorization message and hands its bytes to the cold machine.
+2. The offline step is a function that is not given a client, so it cannot make a network call. It checks that the outer instruction is `Execute` for the Executor program and that the action is one System transfer. It prints the signers, the nonce account, the nonce, and the transfer with its amount, source, and destination. Then it signs the same bytes and hands back the 64-byte signature.
+3. The online side puts the signature and the message into a `Submit` instruction and relays it.
 
 ## The three layers
 
@@ -93,47 +164,60 @@ relay transaction          signed by the hot relayer, fresh blockhash, pays the 
             └─ the action          an ordinary System transfer from the PDA
 ```
 
-The cold key signs the authorization message's bytes, which is signing a Solana message, so hardware wallets and custody systems can at least ingest it. Inside, the authorization message has exactly one instruction, `Execute`, whose data is the execution message. Inside that, the execution message names the PDA as fee payer and signer, which it could never be in a real transaction: the Signer program promotes the PDA to a signer by CPI once the authority's signature verifies, and the Executor runs the action's instructions with that promoted signer.
+- **The cold key signs the bytes of the authorization message.** It is a Solana message, so hardware wallets and custody systems can take it as input.
+- **The authorization message has exactly one instruction, `Execute`.** Its data is the execution message.
+- **The execution message names the PDA as fee payer and signer.** A PDA cannot be either in a real transaction. The Signer program promotes the PDA to a signer by CPI once the authority's signature verifies. The Executor then runs the action's instructions with that promoted signer.
 
-Every account key appears once per layer, which is where most of the 979 bytes go. [`ts/kit/src/lib/signer.ts`](ts/kit/src/lib/signer.ts) builds the two inner messages; in Rust, [`rust/src/signer.rs`](rust/src/signer.rs) builds the execution message and the client crates build the rest.
+Every account key appears once per layer. That is where most of the 979 bytes go.
+
+[`ts/kit/src/lib/signer.ts`](ts/kit/src/lib/signer.ts) builds the two inner messages. In Rust, [`rust/src/signer.rs`](rust/src/signer.rs) builds the execution message and the client crates build the rest.
 
 ## What crosses the air gap
 
-The cold side needs the nonce value and nothing else from the network. What it hands the relayer is the authorization message and one signature per authority. In Rust, `sign_and_submit` returns the two already packed into the `Submit` instruction; in TypeScript they are the bytes `authorizationMessage` built and the signature `signBytes` produced. Neither client defines a file format for the handoff, so serialize them however your air gap requires.
+The cold side needs one thing from the network: the nonce value. It hands the relayer the authorization message and one signature per authority.
 
-The relayer cannot change the amount, the recipient, or the nonce without invalidating the signature. It can choose when to relay, with which blockhash, from which fee payer, and with what compute budget.
+- In Rust, `sign_and_submit` returns both, already packed into the `Submit` instruction.
+- In TypeScript, they are the bytes `authorizationMessage` built and the signature `signBytes` produced.
 
-The next nonce is known before anything is sent because an SPL nonce advances to `sha256(tag, program, account, current, transition signer, sha256(execution message))`, where the transition signer is a fixed PDA of the Executor program. That is what lets a chain of actions be signed up front, each valid only after the one before, and it is what the examples check after relaying.
+The cold side can also receive the authorization message instead of building it. `airgapped` does this. The online side builds the unsigned message. The cold side decodes it, shows the action, signs the bytes, and returns only the 64-byte signature.
+
+Neither client defines a file format for the handoff. Serialize the bytes in whatever way your air gap requires.
+
+The relayer cannot change the amount, the recipient, or the nonce. Any such change invalidates the signature. It chooses when to relay, the blockhash, the fee payer, and the compute budget.
+
+The next nonce is known before anything is sent. An SPL nonce advances to `sha256(tag, program, account, current, transition signer, sha256(execution message))`. The transition signer is a fixed PDA of the Executor program. Because of this, you can sign a chain of actions up front, each valid only after the one before. The examples check this value after relaying.
 
 ## Common gotchas
 
-**Two different errors are both `custom program error: 0x3`.** The Executor's `NonceMismatch` and the Signer's `InvalidSignature` share the number. A replayed authorization fails with the first, an edited one with the second. Read which program failed in the log to tell them apart; `sign-relay` triggers both.
+**Two different errors are both `custom program error: 0x3`.** The Executor's `NonceMismatch` and the Signer's `InvalidSignature` share the number. A replayed authorization fails with the first. An edited one fails with the second. Read the log to see which program failed. `sign-relay` triggers both.
 
-**The execution message must carry no transaction config.** The Executor rejects one that sets a compute unit limit or a priority fee, since those only mean something on a top-level transaction. Set the budget on the relay transaction instead. The Anza CLI strips a config it is handed; these examples never set one.
+**The execution message must carry no transaction config.** The Executor rejects one that sets a compute unit limit or a priority fee. Those apply only to a top-level transaction. Set the budget on the relay transaction. The Anza CLI strips a config it is handed. These examples never set one.
 
-**Unset v1 limits are zero.** The relay transaction is v1, so its compute unit limit and loaded-accounts limit have to be stated. The TypeScript client measures both by simulating before it sends, as the Anza CLI does; the Rust examples request 200,000 compute units and 4 MB. A SOL transfer uses about 54,000 compute units and loads about 280 KB; the two-approver withdrawal in `multi-signer` uses about 132,000.
+**Unset v1 limits are zero.** The relay transaction is v1, so state its compute unit limit and loaded-accounts limit. The TypeScript client measures both by simulating before it sends, as the Anza CLI does. The Rust examples request 200,000 compute units and 4 MB. A SOL transfer uses about 54,000 compute units and loads about 280 KB. The two-approver withdrawal in `multi-signer` uses about 132,000.
 
-**Each authority has its own PDA; there is no shared one.** A PDA is derived from a single cold key. Two approvers are two PDAs, and an action needs both only if something it touches requires both to sign, such as the Token multisig in `multi-signer`. A plain transfer out of one PDA never needs the other.
+**Each authority has its own PDA. There is no shared one.** A PDA is derived from a single cold key. Two approvers are two PDAs. An action needs both only if something it touches requires both to sign, such as the Token multisig in `multi-signer`. A plain transfer out of one PDA never needs the other.
 
-**`Submit` takes signatures by position.** One slot per required signer of the authorization message, in the message's order, not the order the approvers signed in or were listed in. `multi-signer` reads the order back from the message. An empty slot is allowed only for a key that signs the relay transaction itself; otherwise the Signer returns `MissingSignature`.
+**`Submit` takes signatures by position.** There is one slot per required signer of the authorization message, in the message's order. That is not the order the approvers signed in or were listed in. `multi-signer` reads the order back from the message. An empty slot is allowed only for a key that signs the relay transaction itself. Otherwise the Signer returns `MissingSignature`.
 
-**There is no built-in deadline; add one with an instruction.** An authorization stays valid until its nonce advances, and a relay that fails does not advance it. The upstream docs say to put an instruction that fails after the deadline into the execution message, and name [Lighthouse](https://github.com/Jac0xb/lighthouse)'s `AssertSysvarClock`. Lighthouse is a third-party program with an immutable mainnet deployment, so the local validator loads a copy: the dump the pinned repo keeps as a test fixture. The instruction comes from `lighthouse-sdk`, in both languages. The deadline is a slot, not a time.
+**There is no built-in deadline. Add one with an instruction.** An authorization stays valid until its nonce advances, and a relay that fails does not advance it. The upstream docs say to put an instruction that fails after the deadline into the execution message. They name [Lighthouse](https://github.com/Jac0xb/lighthouse)'s `AssertSysvarClock`. Lighthouse is a third-party program with an immutable mainnet deployment. The local validator loads a copy: the dump the pinned repo keeps as a test fixture. The instruction comes from `lighthouse-sdk`, in both languages. The deadline is a slot, not a time.
 
-**A cancellation has to be signed by the cold key too.** The nonce account's authority is the PDA, so nothing online can advance the nonce on its own. Cancelling means relaying a second authorization over the same nonce, and that one needs the cold key's signature. If it is signed in the same session as the action, the cold key does not have to come back online to cancel. The Anza CLI's `nonce advance` builds the same empty execution message, and adds a random account to it so the next nonce value cannot be worked out in advance; the example leaves that out.
+**A cancellation has to be signed by the cold key too.** The nonce account's authority is the PDA, so nothing online can advance the nonce on its own. To cancel, relay a second authorization over the same nonce. That one needs the cold key's signature. Sign it in the same session as the action, and the cold key does not have to come back online to cancel. The Anza CLI's `nonce advance` builds the same empty execution message. It also adds a random account, so the next nonce value cannot be worked out in advance. The example leaves that out.
 
-**The old owner signs the transaction; mark it on `Submit`.** In a migration the instructions need two signers: the PDA, which the Signer program promotes, and the cold key itself as the current owner. The cold key signs the relay transaction, and that signature reaches the instructions only if its account is marked as a signer on the `Submit` instruction. The client builders leave every `Submit` account unsigned, so `migrate` sets the flag after building it. The Anza CLI calls these "forwarded signers".
+**The old owner signs the transaction. Mark it on `Submit`.** In a migration the instructions need two signers: the PDA, which the Signer program promotes, and the cold key as the current owner. The cold key signs the relay transaction. That signature reaches the instructions only if the cold key's account is marked as a signer on the `Submit` instruction. The client builders leave every `Submit` account unsigned, so `migrate` sets the flag after building it. The Anza CLI calls these "forwarded signers".
 
-**A lockup custodian is one more authority to move.** While a stake lockup is in force, changing the withdrawer or withdrawing needs the custodian's signature as well. `migrate` moves the withdrawer while the cold key is still custodian, then moves the custodian, in that order. Afterwards the PDA is both, and it passes itself as custodian when it withdraws.
+**A lockup custodian is one more authority to move.** While a stake lockup is in force, changing the withdrawer or withdrawing also needs the custodian's signature. `migrate` moves the withdrawer while the cold key is still custodian, then moves the custodian. Afterwards the PDA is both, and it passes itself as custodian when it withdraws.
 
-**The PDA cannot pay.** It is the fee payer of the execution message only as a placeholder. A real fee payer, funded and online, has to sign the relay transaction. In the Anza CLI's terms that is the configured keypair; here it is a freshly airdropped key.
+**The PDA cannot pay the fee.** It is the fee payer of the execution message only as a placeholder. A real fee payer, funded and online, has to sign the relay transaction. In the Anza CLI that is the configured keypair. Here it is a freshly airdropped key.
 
-**Kit and Rust compile the same instructions into different bytes.** Both order a compiled message's accounts by privilege, but within a class `@solana/kit` sorts addresses as strings, with an English collator, and the Rust compiler sorts them as bytes. With one account per class, as in a SOL transfer's execution message, the two agree; the authorization message and a token transfer have several per class and they do not. Both messages are valid and the Executor runs either, but the signature and the next nonce differ, so a chain signed in one language has to be checked by decoding its instructions, not by recompiling them. The TypeScript wire tests compare decoded instructions, not bytes, for this reason.
+**Kit and Rust compile the same instructions into different bytes.** Both order a compiled message's accounts by privilege. Within a class, `@solana/kit` sorts addresses as strings, with an English collator, and the Rust compiler sorts them as bytes. With one account per class, as in a SOL transfer's execution message, the two agree. The authorization message and a token transfer have several per class, and the two do not agree. Both messages are valid and the Executor runs either. The signature and the next nonce differ. So check a chain signed in the other language by decoding its instructions, not by recompiling them. The TypeScript wire tests compare decoded instructions, not bytes, for this reason.
 
-**The PDA pays rent, so keep it in SOL.** It is a System-owned address with lamports, so an execution message can carry `CreateAssociatedTokenAccountIdempotent` with the PDA as payer, which is how `token-transfer` creates the recipient's account. A PDA that holds only tokens cannot do that. The Signer and the Executor use the first two CPI levels, the target program gets two more; the Associated Token program's own call into System uses one of them.
+**The PDA pays rent, so keep SOL in it.** It is a System-owned address with lamports. An execution message can carry `CreateAssociatedTokenAccountIdempotent` with the PDA as payer. `token-transfer` creates the recipient's account this way. A PDA that holds only tokens cannot do that. The Signer and the Executor use the first two CPI levels. The target program gets two more. The Associated Token program's own call into System uses one of them.
 
-**The Anza CLI dumps legacy messages.** `solana transfer --sign-only --dump-transaction-message` emits a legacy message and the Executor accepts only v1, so a CLI-built action has to be recompiled before signing. The examples build the execution message directly instead.
+**The Anza CLI dumps legacy messages.** `solana transfer --sign-only --dump-transaction-message` emits a legacy message. The Executor accepts only v1, so a CLI-built action has to be recompiled before signing. The examples build the execution message directly.
 
-**The JavaScript client has no helper for three things the Rust client crates do.** `@solana-program/ed25519-programmatic-signer` has instruction builders and account decoders but nothing for the authorization message, the next nonce, or creating a nonce account. [`ts/kit/src/lib/signer.ts`](ts/kit/src/lib/signer.ts) and [`ts/kit/src/lib/spl-nonce.ts`](ts/kit/src/lib/spl-nonce.ts) fill those gaps with kit calls, and [`ts/kit/test/wire.test.ts`](ts/kit/test/wire.test.ts) checks the result against the Rust client crate.
+**The JavaScript client has no helper for three things the Rust client crates do.** `@solana-program/ed25519-programmatic-signer` has instruction builders and account decoders. It has nothing for the authorization message, the next nonce, or creating a nonce account. [`ts/kit/src/lib/signer.ts`](ts/kit/src/lib/signer.ts) and [`ts/kit/src/lib/spl-nonce.ts`](ts/kit/src/lib/spl-nonce.ts) fill those gaps with kit calls. [`ts/kit/test/wire.test.ts`](ts/kit/test/wire.test.ts) checks the result against the Rust client crate.
+
+**The generated parsers do not check the program or the instruction.** `parseExecuteInstruction` and `parseTransferSolInstruction` check only the number of accounts. They decode the data of any instruction they are given. Before parsing, compare the instruction's program address and identify the instruction, as `airgapped` does.
 
 ## Version requirements
 
@@ -146,6 +230,7 @@ The next nonce is known before anything is sent because an SPL nonce advances to
 | `@solana-program/ed25519-programmatic-signer` | 1.0.0 | the generated kit client and program plugins for the three programs |
 | Rust | 1.100.0 | the toolchain the client crates' workspace builds with |
 | `solana-message` | 5.1.0 | the version the client crates use; one `v1::Message` type across the client crates and these examples |
+| `wincode`, `solana-bincode` | 0.6.3, 4.0.0 | `airgapped`: decode the received message and the System instruction inside it |
 | `@solana/kit` | 8.6.0 | `createTransactionMessage({ version: 1 })`, the v1 compiled-message codec, instruction plans, and `signBytes` |
 | `@solana/kit-plugin-rpc`, `@solana/kit-plugin-signer` | 0.23.0 | the plugin client: a funded payer, and v1 transactions planned, sized by simulation, and sent |
 | `@solana-program/system` | 0.16.0 | the System program plugin, and the System nonce helpers for the durable nonce comparison |
@@ -174,7 +259,20 @@ just demo   # every example against a fresh validator; each checks its own resul
 just check  # format, lint, typecheck, and the offline tests
 ```
 
-The offline tests check the three TypeScript helpers that stand in for missing client functions against what the Anza client crates produce for the same inputs, including an authorization message with two authorities; [`rust/tests/wire.rs`](rust/tests/wire.rs) and [`ts/kit/test/wire.test.ts`](ts/kit/test/wire.test.ts) assert the same expected values. The examples are the live tests: each exits non-zero unless the relay landed, the funds arrived, the nonce advanced to the value computed at signing time, and, in `sign-relay`, a relay with the amount edited and a replay were both rejected; `multi-signer` also requires the one-signature relay to be rejected, `failed-attempt` requires the first relay to fail on chain with the nonce unchanged, `deadline` requires the late relay to be rejected with the nonce unchanged, `cancel` requires the cancelled action to be rejected with the funds unmoved, and `migrate` requires the handover without the new owner to be rejected, and checks every balance, every authority, and the lockup after each of its two transactions; `parallel` requires all three transfers to land out of order with each nonce advanced. CI runs `just check` and `just demo`.
+CI runs `just check` and `just demo`.
+
+**Offline tests.** They check the three TypeScript helpers that stand in for missing client functions. Each is compared against what the Anza client crates produce for the same inputs, including an authorization message with two authorities. [`rust/tests/wire.rs`](rust/tests/wire.rs) and [`ts/kit/test/wire.test.ts`](ts/kit/test/wire.test.ts) assert the same expected values.
+
+**Live tests.** The examples are the live tests. Each exits non-zero unless the relay landed, the funds arrived, and the nonce advanced to the value computed at signing time. Some require more:
+
+- `sign-relay`: a relay with the amount edited and a replay are both rejected.
+- `multi-signer`: the one-signature relay is rejected.
+- `failed-attempt`: the first relay fails on chain with the nonce unchanged.
+- `deadline`: the late relay is rejected with the nonce unchanged.
+- `cancel`: the cancelled action is rejected with the funds unmoved.
+- `migrate`: the handover without the new owner is rejected. Every balance, every authority, and the lockup are checked after each of its two transactions.
+- `parallel`: all three transfers land out of order, with each nonce advanced.
+- `airgapped`: the transfer signed offline lands.
 
 ## Layout
 
@@ -188,7 +286,15 @@ ts/kit/test/          offline tests
 scripts/              validator and program build
 ```
 
-Runnable examples are separate from the code they share. A file directly under `src/bin/` or `src/` is an entry point: it runs top to bottom and has a `just` recipe. The library modules mirror each other: `cluster` connects with a funded key and checks the programs are deployed; `spl_nonce` (`spl-nonce` in TypeScript) creates SPL nonce accounts and computes the next value; `signer` builds the execution message, and in TypeScript the authorization message; `token` holds the token helpers the examples need, which in Rust includes the mint setup and the PDA's withdrawal; `durable_nonce` (`durable-nonce`) is the durable nonce flow for comparison.
+Runnable examples are separate from the code they share. A file directly under `rust/src/bin/` or `ts/kit/src/` is an entry point. It runs top to bottom and has a `just` recipe.
+
+The library modules have matching names in both languages:
+
+- `cluster` connects with a funded key and checks the programs are deployed.
+- `spl_nonce` (`spl-nonce` in TypeScript) creates SPL nonce accounts and computes the next value.
+- `signer` builds the execution message, and in TypeScript also the authorization message.
+- `token` holds the token helpers the examples need. In Rust that includes the mint setup and the PDA's withdrawal.
+- `durable_nonce` (`durable-nonce` in TypeScript) is the durable nonce flow, for comparison.
 
 ## Additional resources
 
