@@ -14,8 +14,20 @@
  * Run with `just ts-airgapped`.
  */
 
-import { findProgrammaticSignerPda, parseExecuteInstruction } from '@solana-program/ed25519-programmatic-signer';
-import { getTransferSolInstruction, parseTransferSolInstruction } from '@solana-program/system';
+import {
+    findProgrammaticSignerPda,
+    identifyMessageExecutorInstruction,
+    MESSAGE_EXECUTOR_PROGRAM_ADDRESS,
+    MessageExecutorInstruction,
+    parseExecuteInstruction,
+} from '@solana-program/ed25519-programmatic-signer';
+import {
+    getTransferSolInstruction,
+    identifySystemInstruction,
+    parseTransferSolInstruction,
+    SYSTEM_PROGRAM_ADDRESS,
+    SystemInstruction,
+} from '@solana-program/system';
 import {
     assertIsInstructionWithAccounts,
     assertIsInstructionWithData,
@@ -72,16 +84,34 @@ async function reviewAndSign(authority: KeyPairSigner, authorization: ReadonlyUi
     const signers = outer.compiled.staticAccounts.slice(0, outer.compiled.header.numSignerAccounts);
     console.log(`  signers:       ${JSON.stringify(signers)}`);
 
+    // The instruction is parsed as an Execute instruction below. The parser
+    // does not check which program the instruction is for, or which
+    // instruction it is, so check both first. The same bytes sent to another
+    // program would mean something else.
+    if (
+        outer.instruction.programAddress !== MESSAGE_EXECUTOR_PROGRAM_ADDRESS ||
+        identifyMessageExecutorInstruction(outer.instruction) !== MessageExecutorInstruction.Execute
+    ) {
+        throw new Error('the authorization message is not an Execute instruction for the Executor program');
+    }
+
     // The Execute instruction names the nonce account, and carries the
     // execution message as its data.
     const execute = parseExecuteInstruction(outer.instruction);
     console.log(`  nonce account: ${execute.accounts.nonceAccount.address}`);
 
     // The execution message holds the action. Its lifetime slot holds the
-    // nonce. This example expects one System transfer; the parser throws on
-    // anything else, and then nothing is signed.
+    // nonce. This example expects one System transfer and refuses to sign
+    // anything else. The transfer parser does not check the program or the
+    // instruction either, so check both first.
     const inner = decodeOneInstruction(execute.data.message);
     console.log(`  nonce:         ${inner.compiled.lifetimeToken}`);
+    if (
+        inner.instruction.programAddress !== SYSTEM_PROGRAM_ADDRESS ||
+        identifySystemInstruction(inner.instruction) !== SystemInstruction.TransferSol
+    ) {
+        throw new Error('the action is not a System transfer');
+    }
     const transfer = parseTransferSolInstruction(inner.instruction);
     console.log(
         `  action:        transfer ${transfer.data.amount} lamports from ${transfer.accounts.source.address} to ${transfer.accounts.destination.address}`,

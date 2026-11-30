@@ -135,6 +135,14 @@ fn review_and_sign(authority: &Keypair, authorization_bytes: &[u8]) -> Result<Si
     };
     println!("  signers:       {signers:?}");
 
+    // The instruction is decoded as an Execute instruction below, so first
+    // check that it is addressed to the Executor program. The same bytes sent
+    // to another program would mean something else.
+    let program = authorization.account_keys[usize::from(execute.program_id_index)];
+    if program != spl_message_executor_interface::ID {
+        bail!("the authorization message is not for the Executor program");
+    }
+
     // The Execute instruction names the nonce account as its second account,
     // and carries the execution message as its data.
     let nonce_account = authorization.account_keys[usize::from(execute.accounts[1])];
