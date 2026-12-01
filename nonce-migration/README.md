@@ -42,6 +42,12 @@ A pipeline that finds durable nonce transactions by their first instruction does
 - On Anza the action runs inside an instruction to the Signer program, three CPI levels down.
 - On Vector the action runs inside a `Passthrough` instruction, one CPI level down. An `Advance` instruction sits next to it in the same transaction.
 
+## Which backend
+
+The examples do not recommend a backend. The graph lists the facts that differ today.
+
+![Which backend do I pick?](decision-backend.svg)
+
 ## What you do
 
 Moving a cold-key workflow onto the replacement takes five operations. Each backend's README names the function for each one.
@@ -90,6 +96,8 @@ Both backends start their validator on the same ports. Run one at a time. The `J
 ## Examples
 
 Every example exists on both backends, in Rust and TypeScript. Run the recipes from inside [`anza/`](anza) or [`vector/`](vector). The recipe names are the same in both. `just <example>` runs the Rust version and `just ts-<example>` runs the TypeScript version.
+
+![Which example do I read?](decision-example.svg)
 
 | Example | What it shows | Anza | Vector |
 |---|---|---|---|
