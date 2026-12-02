@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 626" width="940" height="626" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 424" width="900" height="424" role="img" aria-labelledby="t d">
 <title id="t">Which backend do I pick?</title>
-<desc id="d">A list of questions. Each yes answer points to Anza or Vector: Do you need the program on a public cluster now? Anza: deployed on devnet; Do you need clients from crates.io and npm? Anza: clients published at 1.0.0; Must the signing machine show the action? Anza: signs a readable message; Do you need a deadline with no third-party program? Vector: signs an expiry slot; Is transaction size or compute your limit? Vector: 445 bytes, about 17,000 CU. Which TypeScript library do you use? @solana/kit: Anza; @solana/web3.js 3: Vector.</desc>
+<desc id="d">A grid with one row per need and one cell per backend. A program on a public cluster now: Anza deployed on devnet; Vector not deployed on any cluster; fits Anza. Clients from crates.io and npm: Anza clients published at 1.0.0; Vector no release; fits Anza. The signing machine shows the action: Anza signs a v1 transaction message; Vector signs a 39-byte digest; fits Anza. A deadline with no third-party program: Anza uses a Lighthouse instruction; Vector signs an expiry slot; fits Vector. Small transactions and low compute: Anza 979 bytes, about 54,000 CU; Vector 445 bytes, about 17,000 CU; fits Vector.</desc>
 <style>
   .bg{fill:#ffffff;stroke:#d0d7de}
   text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
@@ -14,6 +14,7 @@
   .lbl{font-size:12px;fill:#59636e}
   .a{fill:#ddf4ff;stroke:#54aeff}
   .v{fill:#fbefff;stroke:#c297ff}
+  .n{fill:none;stroke:#d0d7de}
   .line{stroke:#818b98;stroke-width:1.5;fill:none}
   .head{fill:#818b98}
   @media (prefers-color-scheme: dark){
@@ -23,6 +24,7 @@
     .q{fill:#161b22;stroke:#30363d}
     .a{fill:#0c2d6b;stroke:#1f6feb}
     .v{fill:#2b1b47;stroke:#8957e5}
+    .n{stroke:#30363d}
     .line{stroke:#9198a1}
     .head{fill:#9198a1}
   }
@@ -30,59 +32,40 @@
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker>
 </defs>
-<rect class="bg" x="0.5" y="0.5" width="939" height="625" rx="10"/>
+<rect class="bg" x="0.5" y="0.5" width="899" height="423" rx="10"/>
 <text class="title" x="24" y="34" text-anchor="start">Which backend do I pick?</text>
-<text class="sub" x="24" y="56" text-anchor="start">Go down the list. Each yes answer points to the backend that fits. Both run every example in this directory.</text>
-<text class="col" x="130.0" y="100" text-anchor="middle">Anza programmatic signer</text>
-<text class="col" x="810.0" y="100" text-anchor="middle">Blueshift Vector</text>
-<rect class="q" x="284" y="130" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="158.0" text-anchor="middle">Do you need the program on a public cluster now?</text>
-<text class="note" x="470.0" y="192" text-anchor="middle">Vector is deployed on no cluster</text>
-<path class="line" d="M284 153.0L238 153.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="260.0" y="146.0" text-anchor="middle">yes</text>
-<rect class="a" x="24" y="130" width="212" height="46" rx="8"/>
-<text class="qt" x="130.0" y="158.0" text-anchor="middle">deployed on devnet</text>
-<path class="line" d="M470.0 200L470.0 210" marker-end="url(#arrow)"/>
-<rect class="q" x="284" y="212" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="240.0" text-anchor="middle">Do you need clients from crates.io and npm?</text>
-<text class="note" x="470.0" y="274" text-anchor="middle">Vector has no release</text>
-<path class="line" d="M284 235.0L238 235.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="260.0" y="228.0" text-anchor="middle">yes</text>
-<rect class="a" x="24" y="212" width="212" height="46" rx="8"/>
-<text class="qt" x="130.0" y="240.0" text-anchor="middle">clients published at 1.0.0</text>
-<path class="line" d="M470.0 282L470.0 292" marker-end="url(#arrow)"/>
-<rect class="q" x="284" y="294" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="322.0" text-anchor="middle">Must the signing machine show the action?</text>
-<text class="note" x="470.0" y="356" text-anchor="middle">Vector signs a 39-byte digest</text>
-<path class="line" d="M284 317.0L238 317.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="260.0" y="310.0" text-anchor="middle">yes</text>
-<rect class="a" x="24" y="294" width="212" height="46" rx="8"/>
-<text class="qt" x="130.0" y="322.0" text-anchor="middle">signs a readable message</text>
-<path class="line" d="M470.0 364L470.0 374" marker-end="url(#arrow)"/>
-<rect class="q" x="284" y="376" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="404.0" text-anchor="middle">Do you need a deadline with no third-party program?</text>
-<text class="note" x="470.0" y="438" text-anchor="middle">Anza uses a Lighthouse instruction</text>
-<path class="line" d="M656 399.0L702 399.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="680.0" y="392.0" text-anchor="middle">yes</text>
-<rect class="v" x="704" y="376" width="212" height="46" rx="8"/>
-<text class="qt" x="810.0" y="404.0" text-anchor="middle">signs an expiry slot</text>
-<path class="line" d="M470.0 446L470.0 456" marker-end="url(#arrow)"/>
-<rect class="q" x="284" y="458" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="486.0" text-anchor="middle">Is transaction size or compute your limit?</text>
-<text class="note" x="470.0" y="520" text-anchor="middle">Anza: 979 bytes, about 54,000 CU</text>
-<path class="line" d="M656 481.0L702 481.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="680.0" y="474.0" text-anchor="middle">yes</text>
-<rect class="v" x="704" y="458" width="212" height="46" rx="8"/>
-<text class="qt" x="810.0" y="486.0" text-anchor="middle">445 bytes, about 17,000 CU</text>
-<path class="line" d="M470.0 528L470.0 538" marker-end="url(#arrow)"/>
-<rect class="q" x="284" y="540" width="372" height="46" rx="8"/>
-<text class="qt" x="470.0" y="568.0" text-anchor="middle">Which TypeScript library do you use?</text>
-<path class="line" d="M284 563.0L238 563.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="260.0" y="556.0" text-anchor="middle">kit</text>
-<rect class="a" x="24" y="540" width="212" height="46" rx="8"/>
-<text class="qt" x="130.0" y="568.0" text-anchor="middle">client targets @solana/kit</text>
-<path class="line" d="M656 563.0L702 563.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="680.0" y="556.0" text-anchor="middle">web3.js</text>
-<rect class="v" x="704" y="540" width="212" height="46" rx="8"/>
-<text class="qt" x="810.0" y="568.0" text-anchor="middle">SDK targets web3.js 3</text>
+<text class="sub" x="24" y="56" text-anchor="start">Each row is independent. The tinted cell is the backend that fits that need. Both run every example.</text>
+<text class="col" x="179.0" y="98" text-anchor="middle">If you need</text>
+<text class="col" x="479.5" y="98" text-anchor="middle">Anza programmatic signer</text>
+<text class="col" x="750.5" y="98" text-anchor="middle">Blueshift Vector</text>
+<rect class="q" x="24" y="118" width="310" height="46" rx="8"/>
+<text class="qt" x="179.0" y="146.0" text-anchor="middle">A program on a public cluster now</text>
+<rect class="a" x="354" y="118" width="251" height="46" rx="8"/>
+<text class="qt" x="479.5" y="146.0" text-anchor="middle">deployed on devnet</text>
+<rect class="n" x="625" y="118" width="251" height="46" rx="8"/>
+<text class="qt" x="750.5" y="146.0" text-anchor="middle">not deployed on any cluster</text>
+<rect class="q" x="24" y="178" width="310" height="46" rx="8"/>
+<text class="qt" x="179.0" y="206.0" text-anchor="middle">Clients from crates.io and npm</text>
+<rect class="a" x="354" y="178" width="251" height="46" rx="8"/>
+<text class="qt" x="479.5" y="206.0" text-anchor="middle">clients published at 1.0.0</text>
+<rect class="n" x="625" y="178" width="251" height="46" rx="8"/>
+<text class="qt" x="750.5" y="206.0" text-anchor="middle">no release</text>
+<rect class="q" x="24" y="238" width="310" height="46" rx="8"/>
+<text class="qt" x="179.0" y="266.0" text-anchor="middle">The signing machine shows the action</text>
+<rect class="a" x="354" y="238" width="251" height="46" rx="8"/>
+<text class="qt" x="479.5" y="266.0" text-anchor="middle">signs a v1 transaction message</text>
+<rect class="n" x="625" y="238" width="251" height="46" rx="8"/>
+<text class="qt" x="750.5" y="266.0" text-anchor="middle">signs a 39-byte digest</text>
+<rect class="q" x="24" y="298" width="310" height="46" rx="8"/>
+<text class="qt" x="179.0" y="326.0" text-anchor="middle">A deadline with no third-party program</text>
+<rect class="n" x="354" y="298" width="251" height="46" rx="8"/>
+<text class="qt" x="479.5" y="326.0" text-anchor="middle">uses a Lighthouse instruction</text>
+<rect class="v" x="625" y="298" width="251" height="46" rx="8"/>
+<text class="qt" x="750.5" y="326.0" text-anchor="middle">signs an expiry slot</text>
+<rect class="q" x="24" y="358" width="310" height="46" rx="8"/>
+<text class="qt" x="179.0" y="386.0" text-anchor="middle">Small transactions and low compute</text>
+<rect class="n" x="354" y="358" width="251" height="46" rx="8"/>
+<text class="qt" x="479.5" y="386.0" text-anchor="middle">979 bytes, about 54,000 CU</text>
+<rect class="v" x="625" y="358" width="251" height="46" rx="8"/>
+<text class="qt" x="750.5" y="386.0" text-anchor="middle">445 bytes, about 17,000 CU</text>
 </svg>

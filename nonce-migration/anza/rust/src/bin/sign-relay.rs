@@ -72,14 +72,16 @@ fn main() -> Result<()> {
     let advanced = fetch_durable_nonce(&client, &durable_nonce_account)?;
     println!("  nonce after:   {advanced} (a future blockhash; not knowable at signing time)");
 
-    // The replacement. The cold key is never funded and never signs a
-    // transaction. A PDA derived from it holds the funds instead.
+    // The replacement. The cold key is never funded. A PDA derived from it
+    // holds the funds instead. The cold key signs one v1 transaction message,
+    // the authorization message. That message is not sent on its own. A
+    // relayer submits it inside another transaction.
     println!("\n== after: a programmatic signer authorization ==");
     let authority = Keypair::new();
     let pda =
         ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &authority.pubkey());
     println!(
-        "  authority: {} (cold; holds nothing, signs one message)",
+        "  authority: {} (cold; holds nothing, signs one authorization message)",
         authority.pubkey()
     );
     println!("  pda:       {pda} (holds the funds; nothing to create)");

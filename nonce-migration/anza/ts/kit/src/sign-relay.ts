@@ -65,12 +65,14 @@ await sendAndConfirmDurableNonceTransactionFactory(coldClient)(durable, { commit
 console.log(`  landed:        ${getSignatureFromTransaction(durable)}`);
 console.log(`  nonce after:   ${await fetchDurableNonce()} (a future blockhash; not knowable at signing time)`);
 
-// The replacement. The cold key is never funded and never signs a transaction.
-// A PDA derived from it holds the funds instead.
+// The replacement. The cold key is never funded. A PDA derived from it holds
+// the funds instead. The cold key signs one v1 transaction message, the
+// authorization message. That message is not sent on its own. A relayer
+// submits it inside another transaction.
 console.log('\n== after: a programmatic signer authorization ==');
 const authority = await generateKeyPairSigner();
 const [pda] = await findProgrammaticSignerPda({ authority: authority.address });
-console.log(`  authority: ${authority.address} (cold; holds nothing, signs one message)`);
+console.log(`  authority: ${authority.address} (cold; holds nothing, signs one authorization message)`);
 console.log(`  pda:       ${pda} (holds the funds; nothing to create)`);
 
 // Fund the PDA. It is a plain System-owned address, so this is an ordinary
