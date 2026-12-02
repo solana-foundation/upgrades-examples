@@ -32,7 +32,7 @@ just sign-relay       # …then any example below
 just validator-stop
 ```
 
-Vector has no release. It has no tags, nothing on crates.io or npm, and the program is deployed on no cluster. Everything here is pinned to one commit of [blueshift-gg/vector](https://github.com/blueshift-gg/vector). The `Justfile` names that commit once.
+Vector has no release. It has no tags, nothing on crates.io or npm, and the program is not deployed on any cluster. Everything here is pinned to one commit of [blueshift-gg/vector](https://github.com/blueshift-gg/vector). The `Justfile` names that commit once.
 
 - The Rust SDK is a git dependency on that commit.
 - `just setup-programs` builds the program from it with `cargo build-sbf`.
@@ -89,7 +89,7 @@ Sends the same transfer twice: first as a durable nonce transaction, then throug
 A withdrawal of tokens instead of SOL. The system PDA holds 1,000 of a Token program mint, the kind USDC is. The cold key signs one action. The action creates the recipient's token account, with the system PDA paying the rent, and moves 250 tokens into it. The hot key relays it.
 
 - **Compute units.** It costs 32,000 to 36,000 compute units. A SOL transfer costs about 17,000. Most of the difference is the account creation. The figure changes from run to run, because deriving the token account addresses costs more for some keys than for others.
-- **Where the numbers come from.** Both are measured on a local validator with the program built from the pinned commit. Vector is deployed on no cluster, so there is no mainnet figure.
+- **Where the numbers come from.** Both are measured on a local validator with the program built from the pinned commit. Vector is not deployed on any cluster, so there is no mainnet figure.
 - **Size.** The `Passthrough` data grows from 19 bytes to 21. It holds each instruction's data and account count. The accounts themselves are listed on the instruction.
 
 ### `multi-signer`

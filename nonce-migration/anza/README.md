@@ -9,7 +9,7 @@ Every example runs against a local `solana-test-validator` from Anza CLI 4.4.1, 
 - **Durable nonce**: a System program nonce account and the transaction that consumes it. This is what you have today.
 - **SPL nonce**: an account of the new SPL Nonce program. It holds the value an action consumes.
 - **Execution message**: the action, as the PDA would send it.
-- **Authorization message**: what the cold key signs. It wraps the execution message.
+- **Authorization message**: what the cold key signs. It is a v1 transaction message that wraps the execution message. It is not sent on its own. A relayer submits it inside another transaction.
 
 The names are Anza's, as its docs and CLI use them. Below, "run" means an action taking effect. "Execute" is used only for the `Execute` instruction and the Executor program.
 
@@ -164,7 +164,7 @@ relay transaction          signed by the hot relayer, fresh blockhash, pays the 
             └─ the action          an ordinary System transfer from the PDA
 ```
 
-- **The cold key signs the bytes of the authorization message.** It is a Solana message, so hardware wallets and custody systems can take it as input.
+- **The cold key signs the bytes of the authorization message.** It is a v1 transaction message, so a hardware wallet or custody system can decode it and show the action before signing.
 - **The authorization message has exactly one instruction, `Execute`.** Its data is the execution message.
 - **The execution message names the PDA as fee payer and signer.** A PDA cannot be either in a real transaction. The Signer program promotes the PDA to a signer by CPI once the authority's signature verifies. The Executor then runs the action's instructions with that promoted signer.
 

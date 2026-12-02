@@ -20,14 +20,14 @@ The replacement moves the job into a program. The cold key authorizes an action.
 Today a cold key owns the funds and signs a durable nonce transaction that anyone can send later. Under the replacement:
 
 1. The funds move to a PDA derived from the cold key. A program controls the PDA.
-2. The cold key signs a message that says "PDA, do this". The message has no blockhash, no expiry, and no fee.
+2. The cold key signs a message that says "PDA, do this". On Anza it is a v1 transaction message, so a wallet can decode it and show the action. On Vector it is a digest. Neither is sent as a transaction on its own. Neither has a blockhash, an expiry, or a fee.
 3. Anyone online puts that message in an ordinary transaction with a fresh blockhash and pays for it.
 4. The program checks the signature and consumes a hash-chained nonce, so the message cannot be used twice. Then it runs the action with the PDA as signer.
 
 | | durable nonce | programmatic signer (Anza) | Vector (Blueshift) |
 |---|---|---|---|
 | Where the funds live | at the cold key | at a PDA derived from the cold key | at a System-owned PDA derived from the cold key |
-| What the cold key signs | a whole transaction: fee payer, `AdvanceNonceAccount`, the action | one authorization message; never a transaction | 39 bytes: `vector:` and a digest of the relay transaction's instructions; never a transaction |
+| What the cold key signs | a whole transaction: fee payer, `AdvanceNonceAccount`, the action | a v1 transaction message, the authorization message; it is not sent on its own, a relayer submits it inside another transaction | 39 bytes: `vector:` and a digest of the relay transaction's instructions; never a transaction |
 | Who pays the fee | the cold key, or a co-signer on the transaction | a hot relayer, at relay time | a hot relayer, at relay time |
 | Lifetime | the nonce value in the blockhash field | none on the signed message; the relayer's blockhash on the outer transaction | none unless the cold key signs an expiry slot; the relayer's blockhash on the transaction |
 | Nonce account | System program, 80 bytes, the cold key is the authority | SPL Nonce program, 72 bytes, the PDA is the authority | none to start: the vector account, 108 bytes, holds one nonce and the cold key's public key |
@@ -44,7 +44,7 @@ A pipeline that finds durable nonce transactions by their first instruction does
 
 ## Which backend
 
-The examples do not recommend a backend. The graph lists the facts that differ today.
+The examples do not recommend a backend. The grid lists the facts that differ today. Each row is independent.
 
 ![Which backend do I pick?](decision-backend.svg)
 

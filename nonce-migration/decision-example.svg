@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 684" width="800" height="684" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 630" width="800" height="630" role="img" aria-labelledby="t d">
 <title id="t">Which example do I read?</title>
 <desc id="d">A list of questions. Each yes answer points to one example: Start here sign-relay; Do you pay in tokens? token-transfer; Does more than one key approve? multi-signer; Must the action stop being valid at some point? deadline; Can the action fail and be sent again? failed-attempt; Do you need to cancel a signed action? cancel; Are several actions in flight at once? parallel; Does the signing machine have no network? airgapped; Are you ready to move funds, authorities, and stake? migrate.</desc>
 <style>
@@ -14,6 +14,7 @@
   .lbl{font-size:12px;fill:#59636e}
   .a{fill:#ddf4ff;stroke:#54aeff}
   .v{fill:#fbefff;stroke:#c297ff}
+  .n{fill:none;stroke:#d0d7de}
   .line{stroke:#818b98;stroke-width:1.5;fill:none}
   .head{fill:#818b98}
   @media (prefers-color-scheme: dark){
@@ -23,6 +24,7 @@
     .q{fill:#161b22;stroke:#30363d}
     .a{fill:#0c2d6b;stroke:#1f6feb}
     .v{fill:#2b1b47;stroke:#8957e5}
+    .n{stroke:#30363d}
     .line{stroke:#9198a1}
     .head{fill:#9198a1}
   }
@@ -30,77 +32,69 @@
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker>
 </defs>
-<rect class="bg" x="0.5" y="0.5" width="799" height="683" rx="10"/>
+<rect class="bg" x="0.5" y="0.5" width="799" height="629" rx="10"/>
 <text class="title" x="24" y="34" text-anchor="start">Which example do I read?</text>
-<text class="sub" x="24" y="56" text-anchor="start">Go down the list. Read the example on every row where the answer is yes. Each exists on both backends.</text>
+<text class="sub" x="24" y="56" text-anchor="start">The rows are independent. Read the example on every row where the answer is yes. Each exists on both backends.</text>
 <rect class="q" x="24" y="84" width="400" height="46" rx="23"/>
 <text class="qt" x="224.0" y="112.0" text-anchor="middle">Start here</text>
 <path class="line" d="M424 107.0L518 107.0" marker-end="url(#arrow)"/>
 <rect class="a" x="520" y="84" width="256" height="46" rx="8"/>
 <text class="name" x="648.0" y="104" text-anchor="middle">sign-relay</text>
 <text class="note" x="648.0" y="121" text-anchor="middle">one cold-signed SOL payment</text>
-<path class="line" d="M224.0 130L224.0 148" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="150" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="178.0" text-anchor="middle">Do you pay in tokens?</text>
-<path class="line" d="M424 173.0L518 173.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="166.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="150" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="170" text-anchor="middle">token-transfer</text>
-<text class="note" x="648.0" y="187" text-anchor="middle">a token withdrawal</text>
-<path class="line" d="M224.0 196L224.0 214" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="216" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="244.0" text-anchor="middle">Does more than one key approve?</text>
-<path class="line" d="M424 239.0L518 239.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="232.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="216" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="236" text-anchor="middle">multi-signer</text>
-<text class="note" x="648.0" y="253" text-anchor="middle">two approvers, one action</text>
-<path class="line" d="M224.0 262L224.0 280" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="282" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="310.0" text-anchor="middle">Must the action stop being valid at some point?</text>
-<path class="line" d="M424 305.0L518 305.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="298.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="282" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="302" text-anchor="middle">deadline</text>
-<text class="note" x="648.0" y="319" text-anchor="middle">rejected after a set slot</text>
-<path class="line" d="M224.0 328L224.0 346" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="348" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="376.0" text-anchor="middle">Can the action fail and be sent again?</text>
-<path class="line" d="M424 371.0L518 371.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="364.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="348" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="368" text-anchor="middle">failed-attempt</text>
-<text class="note" x="648.0" y="385" text-anchor="middle">the same signature lands later</text>
-<path class="line" d="M224.0 394L224.0 412" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="414" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="442.0" text-anchor="middle">Do you need to cancel a signed action?</text>
-<path class="line" d="M424 437.0L518 437.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="430.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="414" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="434" text-anchor="middle">cancel</text>
-<text class="note" x="648.0" y="451" text-anchor="middle">use up its nonce first</text>
-<path class="line" d="M224.0 460L224.0 478" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="480" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="508.0" text-anchor="middle">Are several actions in flight at once?</text>
-<path class="line" d="M424 503.0L518 503.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="496.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="480" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="500" text-anchor="middle">parallel</text>
-<text class="note" x="648.0" y="517" text-anchor="middle">one nonce account per action</text>
-<path class="line" d="M224.0 526L224.0 544" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="546" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="574.0" text-anchor="middle">Does the signing machine have no network?</text>
-<path class="line" d="M424 569.0L518 569.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="562.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="546" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="566" text-anchor="middle">airgapped</text>
-<text class="note" x="648.0" y="583" text-anchor="middle">receive, show, sign</text>
-<path class="line" d="M224.0 592L224.0 610" marker-end="url(#arrow)"/>
-<rect class="q" x="24" y="612" width="400" height="46" rx="8"/>
-<text class="qt" x="224.0" y="640.0" text-anchor="middle">Are you ready to move funds, authorities, and stake?</text>
-<path class="line" d="M424 635.0L518 635.0" marker-end="url(#arrow)"/>
-<text class="lbl" x="472.0" y="628.0" text-anchor="middle">yes</text>
-<rect class="a" x="520" y="612" width="256" height="46" rx="8"/>
-<text class="name" x="648.0" y="632" text-anchor="middle">migrate</text>
-<text class="note" x="648.0" y="649" text-anchor="middle">one checked transaction</text>
+<rect class="q" x="24" y="144" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="172.0" text-anchor="middle">Do you pay in tokens?</text>
+<path class="line" d="M424 167.0L518 167.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="160.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="144" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="164" text-anchor="middle">token-transfer</text>
+<text class="note" x="648.0" y="181" text-anchor="middle">a token withdrawal</text>
+<rect class="q" x="24" y="204" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="232.0" text-anchor="middle">Does more than one key approve?</text>
+<path class="line" d="M424 227.0L518 227.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="220.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="204" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="224" text-anchor="middle">multi-signer</text>
+<text class="note" x="648.0" y="241" text-anchor="middle">two approvers, one action</text>
+<rect class="q" x="24" y="264" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="292.0" text-anchor="middle">Must the action stop being valid at some point?</text>
+<path class="line" d="M424 287.0L518 287.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="280.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="264" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="284" text-anchor="middle">deadline</text>
+<text class="note" x="648.0" y="301" text-anchor="middle">rejected after a set slot</text>
+<rect class="q" x="24" y="324" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="352.0" text-anchor="middle">Can the action fail and be sent again?</text>
+<path class="line" d="M424 347.0L518 347.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="340.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="324" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="344" text-anchor="middle">failed-attempt</text>
+<text class="note" x="648.0" y="361" text-anchor="middle">the same signature lands later</text>
+<rect class="q" x="24" y="384" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="412.0" text-anchor="middle">Do you need to cancel a signed action?</text>
+<path class="line" d="M424 407.0L518 407.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="400.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="384" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="404" text-anchor="middle">cancel</text>
+<text class="note" x="648.0" y="421" text-anchor="middle">use up its nonce first</text>
+<rect class="q" x="24" y="444" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="472.0" text-anchor="middle">Are several actions in flight at once?</text>
+<path class="line" d="M424 467.0L518 467.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="460.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="444" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="464" text-anchor="middle">parallel</text>
+<text class="note" x="648.0" y="481" text-anchor="middle">one nonce account per action</text>
+<rect class="q" x="24" y="504" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="532.0" text-anchor="middle">Does the signing machine have no network?</text>
+<path class="line" d="M424 527.0L518 527.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="520.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="504" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="524" text-anchor="middle">airgapped</text>
+<text class="note" x="648.0" y="541" text-anchor="middle">receive, show, sign</text>
+<rect class="q" x="24" y="564" width="400" height="46" rx="8"/>
+<text class="qt" x="224.0" y="592.0" text-anchor="middle">Are you ready to move funds, authorities, and stake?</text>
+<path class="line" d="M424 587.0L518 587.0" marker-end="url(#arrow)"/>
+<text class="lbl" x="472.0" y="580.0" text-anchor="middle">yes</text>
+<rect class="a" x="520" y="564" width="256" height="46" rx="8"/>
+<text class="name" x="648.0" y="584" text-anchor="middle">migrate</text>
+<text class="note" x="648.0" y="601" text-anchor="middle">one checked transaction</text>
 </svg>
