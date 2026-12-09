@@ -1,0 +1,27 @@
+{
+    "name": "reduced-rent-reclaim",
+    "version": "0.1.0",
+    "private": true,
+    "license": "MIT",
+    "type": "module",
+    "scripts": {
+        "dev": "next dev",
+        "build": "next build",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "@solana-program/token": "^0.18.0",
+        "@solana-program/token-2022": "^0.20.2",
+        "@solana/kit": "^8.6.0",
+        "@solana/wallet-adapter": "^3.2.1",
+        "@solana/web3.js": "^3.2.1",
+        "next": "^16.5.1",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@solana/surfpool": "^1.10.0",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.3.0"
+    }
+}

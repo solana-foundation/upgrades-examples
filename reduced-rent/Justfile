@@ -1,0 +1,49 @@
+set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+
+_default:
+    @just --list
+
+# Setup
+
+# Install TypeScript dependencies.
+setup:
+    cd ts && pnpm install
+
+# Formatting
+
+fmt:
+    cd ts && pnpm exec oxfmt .
+
+fmt-check:
+    cd ts && pnpm exec oxfmt --check .
+
+# Linting
+
+lint:
+    cd ts && pnpm exec oxlint
+
+typecheck:
+    cd ts && pnpm exec tsc -p reclaim/tsconfig.json --noEmit
+
+# Testing
+
+# Seed over-funded token accounts on an embedded Surfnet and reclaim them all. No validator required.
+test:
+    cd ts/reclaim && pnpm exec vitest run
+
+# Build the page as a static site into ts/reclaim/out/.
+build:
+    cd ts/reclaim && pnpm exec next build
+
+# Everything CI runs.
+check: fmt-check lint typecheck test build
+
+# Page
+
+# Serve the reclaim page with Next.js in dev mode.
+dev:
+    cd ts/reclaim && pnpm exec next dev
+
+# Start a Surfnet holding over-funded token accounts for a wallet, to drive the page against.
+surfnet address:
+    cd ts/reclaim && pnpm exec tsx scripts/surfnet.ts {{ address }}

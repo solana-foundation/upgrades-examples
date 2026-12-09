@@ -1,0 +1,53 @@
+name: reduced-rent
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - reduced-rent/**
+      - .github/workflows/reduced-rent.yml
+  pull_request:
+    paths:
+      - reduced-rent/**
+      - .github/workflows/reduced-rent.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: reduced-rent
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: reduced-rent/ts/package.json
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: reduced-rent/ts/pnpm-lock.yaml
+
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
+
+      - name: Install TypeScript dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: reduced-rent/ts
+
+      - run: just fmt-check
+      - run: just lint
+      - run: just typecheck
+      # The tests boot an in-process Surfnet from @solana/surfpool's prebuilt x86_64 Linux binary.
+      - run: just test
+      - run: just build
