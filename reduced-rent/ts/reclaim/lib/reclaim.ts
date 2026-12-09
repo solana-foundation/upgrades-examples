@@ -7,8 +7,32 @@ import {
     getWithdrawExcessLamportsInstruction as getToken2022WithdrawExcessLamportsInstruction,
     TOKEN_2022_PROGRAM_ADDRESS,
 } from '@solana-program/token-2022';
-import { type Address, type Blockhash, createNoopSigner, isSome } from '@solana/kit';
-import { type Connection, MessageV1, PublicKey, VersionedTransaction } from '@solana/web3.js';
+import {
+    type Address,
+    appendTransactionMessageInstructions,
+    type Blockhash,
+    compileTransaction,
+    createNoopSigner,
+    createTransactionMessage,
+    estimateResourceLimitsFactory,
+    fillTransactionMessageProvisoryResourceLimits,
+    getBase58Decoder,
+    getTransactionEncoder,
+    isSome,
+    pipe,
+    setTransactionMessageComputeUnitLimit,
+    setTransactionMessageFeePayer,
+    setTransactionMessageLifetimeUsingBlockhash,
+    setTransactionMessageLoadedAccountsDataSizeLimit,
+    setTransactionMessagePriorityFeeLamports,
+} from '@solana/kit';
+import {
+    type Connection,
+    PublicKey,
+    SendTransactionError,
+    TransactionExpiredBlockheightExceededError,
+    VersionedTransaction,
+} from '@solana/web3.js';
 
 export const PRIORITY_FEE_LAMPORTS = 5_000n;
 
@@ -18,10 +42,11 @@ export const FEE_PER_TRANSACTION = 5_000n + PRIORITY_FEE_LAMPORTS;
 /** v1 messages are rejected above 64 account addresses, which binds well before the 4,096-byte size limit. */
 const MAX_ACCOUNT_ADDRESSES = 64;
 
-const COMPUTE_UNITS_PER_WITHDRAW = 3_000;
-
-/** Covers both token programs' program data (Token-2022's is ~1.4 MB on mainnet) and the accounts withdrawn from. */
-const LOADED_ACCOUNTS_DATA_SIZE_LIMIT = 4 * 1024 * 1024;
+/**
+ * Headroom over the simulated compute units, in case execution costs more than the simulation measured. Under v1 the
+ * priority fee is a flat total, so a higher limit costs nothing.
+ */
+const COMPUTE_UNIT_HEADROOM = 1.1;
 
 const TOKEN_PROGRAMS = [TOKEN_PROGRAM_ADDRESS, TOKEN_2022_PROGRAM_ADDRESS] as const;
 
@@ -41,12 +66,22 @@ export type ReclaimPlan = {
     transactions: { accounts: ReclaimableAccount[]; transaction: VersionedTransaction }[];
 };
 
+export type ReclaimTransactionResult =
+    /** Landed and succeeded; the amounts are its accounts' balance changes on chain. */
+    | { status: 'reclaimed'; signature: string; accounts: number; fee: bigint; reclaimed: bigint }
+    /** Landed and failed, so nothing moved, but the fee was still charged. */
+    | { status: 'failed'; signature: string; error: string; fee: bigint }
+    /** May have landed, but the RPC never returned it, so its outcome and amounts are unavailable. */
+    | { status: 'unknown'; signature: string; error: string }
+    /** Certainly never landed: the RPC rejected it, or its blockhash expired first. It cost nothing. */
+    | { status: 'dropped'; signature: string; error: string };
+
 export type ReclaimSummary = {
+    /** Totals over `reclaimed` and `failed` results; any `unknown` one may add to them. */
     accounts: number;
     reclaimed: bigint;
     fees: bigint;
-    signatures: string[];
-    errors: string[];
+    transactions: ReclaimTransactionResult[];
 };
 
 const tokenDecoder = getTokenDecoder();
@@ -107,140 +142,176 @@ function countAddresses(batch: readonly ReclaimableAccount[]): number {
     return 1 + new Set(batch.map(({ program }) => program)).size + batch.length;
 }
 
-/** One v1 transaction withdrawing every account's excess to its owner. */
-export function buildReclaimTransaction(
-    owner: PublicKey,
+/**
+ * One v1 message withdrawing every account's excess to its owner. Its resource limits are provisory placeholders,
+ * so it is the size it will be once they are estimated.
+ */
+export function createReclaimTransactionMessage(
+    owner: Address,
     accounts: readonly ReclaimableAccount[],
-    recentBlockhash: Blockhash,
-): VersionedTransaction {
+    lifetime: { blockhash: Blockhash; lastValidBlockHeight: bigint },
+) {
     // The wallet signs later; the noop signer only marks the owner as the instruction's required signer.
-    const authority = createNoopSigner(owner.address);
+    const authority = createNoopSigner(owner);
     const instructions = accounts.map(({ address: source, program }) => {
-        const input = { authority, destination: owner.address, source };
+        const input = { authority, destination: owner, source };
         return program === TOKEN_PROGRAM_ADDRESS
             ? getTokenWithdrawExcessLamportsInstruction(input)
             : getToken2022WithdrawExcessLamportsInstruction(input);
     });
-    return new VersionedTransaction(
-        MessageV1.compile({
-            instructions,
-            payerKey: owner,
-            recentBlockhash,
-            transactionConfig: {
-                computeUnitLimit: COMPUTE_UNITS_PER_WITHDRAW * accounts.length,
-                loadedAccountsDataSizeLimit: LOADED_ACCOUNTS_DATA_SIZE_LIMIT,
-                priorityFeeLamports: PRIORITY_FEE_LAMPORTS,
-            },
-        }),
+    return pipe(
+        createTransactionMessage({ version: 1 }),
+        m => setTransactionMessageFeePayer(owner, m),
+        m => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+        m => appendTransactionMessageInstructions(instructions, m),
+        m => setTransactionMessagePriorityFeeLamports(PRIORITY_FEE_LAMPORTS, m),
+        fillTransactionMessageProvisoryResourceLimits,
     );
 }
 
-/** Unsigned reclaim transactions, all on one blockhash, ready to hand to `signAllTransactions`. */
+/**
+ * Unsigned reclaim transactions, all on one blockhash, ready to hand to `signAllTransactions`. Each one's compute unit
+ * and loaded accounts data size limits are measured by simulating it, with headroom on the compute units.
+ */
 export async function planReclaim(
     connection: Connection,
     owner: PublicKey,
     accounts: readonly ReclaimableAccount[],
 ): Promise<ReclaimPlan> {
-    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
-    return {
-        blockhash,
-        lastValidBlockHeight,
-        transactions: batchReclaimableAccounts(accounts).map(batch => ({
-            accounts: batch,
-            transaction: buildReclaimTransaction(owner, batch, blockhash),
-        })),
-    };
+    const estimateResourceLimits = estimateResourceLimitsFactory({ rpc: connection.rpc });
+    const lifetime = await connection.getLatestBlockhash();
+    const transactions = await Promise.all(
+        batchReclaimableAccounts(accounts).map(async (batch, index) => {
+            const draft = createReclaimTransactionMessage(owner.address, batch, lifetime);
+            const limits = await estimateResourceLimits(draft, { commitment: 'confirmed' }).catch((error: unknown) => {
+                // kit's estimation errors say only to inspect `cause`, which holds the simulation's own error.
+                const reason = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+                throw new Error(
+                    `Simulating reclaim transaction ${index + 1} failed, so nothing was sent. An account may have ` +
+                        `changed since the scan; check again to rescan. (${errorMessage(reason)})`,
+                    { cause: error },
+                );
+            });
+            const message = pipe(
+                draft,
+                m =>
+                    setTransactionMessageComputeUnitLimit(
+                        Math.ceil(limits.computeUnitLimit * COMPUTE_UNIT_HEADROOM),
+                        m,
+                    ),
+                m => setTransactionMessageLoadedAccountsDataSizeLimit(limits.loadedAccountsDataSizeLimit, m),
+            );
+            // wallet-adapter signs @solana/web3.js transactions, so hand it the same wire bytes as one.
+            const bytes = getTransactionEncoder().encode(compileTransaction(message));
+            return { accounts: batch, transaction: VersionedTransaction.deserialize(new Uint8Array(bytes)) };
+        }),
+    );
+    return { ...lifetime, transactions };
 }
 
-type LandedTransaction = {
-    accounts: number;
-    error?: string;
-    fee: bigint;
-    reclaimed: bigint;
-    signature: string;
-};
-
 /**
- * Sends the signed transactions of `plan`, in the order they were planned, and totals what landed from each one's
- * balance changes on chain. That can differ from the scan: an account already emptied from another tab gives nothing,
- * and lamports that arrived after the scan are withdrawn too.
+ * Sends the signed transactions of `plan`, in the order they were planned, and reports each one from the chain.
+ * Amounts come from balance changes, not the scan: an account already emptied from another tab gives nothing, and
+ * lamports that arrived after the scan are withdrawn too.
  */
 export async function sendReclaim(
     connection: Connection,
     plan: ReclaimPlan,
     signed: readonly VersionedTransaction[],
 ): Promise<ReclaimSummary> {
-    const results = await Promise.allSettled(
+    const transactions = await Promise.all(
         signed.map((transaction, index) =>
             sendAndRead(connection, plan, transaction, plan.transactions[index]!.accounts),
         ),
     );
-
-    const landed = results.flatMap(result => (result.status === 'fulfilled' ? [result.value] : []));
-    const succeeded = landed.filter(({ error }) => error === undefined);
-    return {
-        accounts: succeeded.reduce((total, { accounts }) => total + accounts, 0),
-        errors: results.flatMap(result =>
-            result.status === 'rejected'
-                ? [errorMessage(result.reason)]
-                : result.value.error === undefined
-                  ? []
-                  : [result.value.error],
-        ),
-        fees: landed.reduce((total, { fee }) => total + fee, 0n),
-        reclaimed: succeeded.reduce((total, { reclaimed }) => total + reclaimed, 0n),
-        signatures: succeeded.map(({ signature }) => signature),
-    };
+    const summary: ReclaimSummary = { accounts: 0, fees: 0n, reclaimed: 0n, transactions };
+    for (const result of transactions) {
+        if (result.status === 'reclaimed') {
+            summary.accounts += result.accounts;
+            summary.reclaimed += result.reclaimed;
+        }
+        if (result.status === 'reclaimed' || result.status === 'failed') {
+            summary.fees += result.fee;
+        }
+    }
+    return summary;
 }
 
+/**
+ * Sends one transaction and reads its outcome back from the chain. Short of the RPC rejecting it outright, whatever
+ * goes wrong on the way leaves the transaction possibly landed, so it is looked up before it is classified.
+ */
 async function sendAndRead(
     connection: Connection,
     plan: ReclaimPlan,
     transaction: VersionedTransaction,
     accounts: readonly ReclaimableAccount[],
-): Promise<LandedTransaction> {
-    const signature = await connection.sendRawTransaction(transaction.serialize());
+): Promise<ReclaimTransactionResult> {
+    const signature = getBase58Decoder().decode(transaction.signatures[0]!);
+    let problem: unknown;
     try {
-        await connection.confirmTransaction({ ...(await lifetime(connection, plan, transaction)), signature });
+        await connection.sendRawTransaction(transaction.serialize());
     } catch (error) {
-        // A transaction that landed and failed rejects with its raw TransactionError rather than an Error; its
-        // fee was still charged, so read it back like any other landed transaction.
-        if (error instanceof Error) throw error;
+        // The RPC answered with an error, so it never forwarded the transaction.
+        if (error instanceof SendTransactionError) return { error: error.message, signature, status: 'dropped' };
+        problem = error;
+    }
+    if (problem === undefined) {
+        try {
+            const lifetime = await confirmationLifetime(connection, plan, transaction);
+            const { value } = await connection.confirmTransaction({ ...lifetime, signature });
+            problem = value.err ?? undefined;
+        } catch (error) {
+            // A transaction that landed and failed can also reject with its raw TransactionError, not an Error.
+            problem = error;
+        }
     }
 
-    const { meta, transaction: landed } = await getLandedTransaction(connection, signature);
+    const landed = await getLandedTransaction(connection, signature);
+    if (!landed) {
+        if (problem instanceof TransactionExpiredBlockheightExceededError) {
+            return { error: 'Its blockhash expired before it landed.', signature, status: 'dropped' };
+        }
+        const error = problem === undefined ? 'It confirmed, but the RPC did not return it.' : errorMessage(problem);
+        return { error, signature, status: 'unknown' };
+    }
+    const { meta, transaction: landedTransaction } = landed;
+    if (meta.err) return { error: stringify(meta.err), fee: meta.fee, signature, status: 'failed' };
+
     const sources = new Set<string>(accounts.map(({ address }) => address));
-    const withdrawn = landed.message.staticAccountKeys
+    const withdrawn = landedTransaction.message.staticAccountKeys
         .map((key, index) => (sources.has(key.address) ? meta.preBalances[index]! - meta.postBalances[index]! : 0n))
         .filter(amount => amount > 0n);
     return {
         accounts: withdrawn.length,
-        error: meta.err ? `Transaction ${signature} failed: ${stringify(meta.err)}` : undefined,
         fee: meta.fee,
         reclaimed: withdrawn.reduce((total, amount) => total + amount, 0n),
         signature,
+        status: 'reclaimed',
     };
 }
 
-/** A wallet may refresh the blockhash it signs over; the latest blockhash's expiry bounds whichever one it chose. */
-async function lifetime(connection: Connection, plan: ReclaimPlan, transaction: VersionedTransaction) {
+/**
+ * A wallet may refresh the blockhash it signs over. The newest blockhash the cluster has processed expires no earlier
+ * than whichever one the wallet chose, so its expiry is a safe bound to confirm against.
+ */
+async function confirmationLifetime(connection: Connection, plan: ReclaimPlan, transaction: VersionedTransaction) {
     const { recentBlockhash } = transaction.message;
     if (recentBlockhash === plan.blockhash) return plan;
-    const { lastValidBlockHeight } = await connection.getLatestBlockhash();
+    const { lastValidBlockHeight } = await connection.getLatestBlockhash('processed');
     return { blockhash: recentBlockhash, lastValidBlockHeight };
 }
 
 /** An RPC node can report a signature confirmed a moment before it serves the transaction itself. */
 async function getLandedTransaction(connection: Connection, signature: string) {
     for (let attempt = 0; attempt < 10; attempt++) {
-        const response = await connection.getTransaction(signature, {
-            commitment: 'confirmed',
-            maxSupportedTransactionVersion: 1,
-        });
+        const response = await connection
+            .getTransaction(signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 1 })
+            .catch(() => null);
         if (response?.meta) return { meta: response.meta, transaction: response.transaction };
         await new Promise(resolve => setTimeout(resolve, 500));
     }
-    throw new Error(`Transaction ${signature} was confirmed, but the RPC did not return it`);
+    return null;
 }
 
 export function errorMessage(error: unknown): string {

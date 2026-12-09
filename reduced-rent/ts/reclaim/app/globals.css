@@ -466,6 +466,24 @@ td:last-child {
     border-color: var(--fg);
 }
 
+.signatures [data-status='failed'] a {
+    border-color: var(--error);
+    color: var(--error);
+}
+
+.signatures [data-status='unknown'] a {
+    border-color: var(--warning);
+}
+
+.issues {
+    margin: 0 0 1.25rem;
+    padding-left: 2rem;
+}
+
+.issues li + li {
+    margin-top: 0.25rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .dot,
     .spinner {

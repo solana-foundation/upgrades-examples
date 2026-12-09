@@ -12,13 +12,14 @@ import {
     planReclaim,
     type ReclaimableAccount,
     type ReclaimSummary,
+    type ReclaimTransactionResult,
     sendReclaim,
 } from '../lib/reclaim';
 import { useSettings } from './Settings';
 
 type State =
     | { status: 'scanning' }
-    | { status: 'ready' | 'signing' | 'sending'; accounts: ReclaimableAccount[] }
+    | { status: 'ready' | 'preparing' | 'signing' | 'sending'; accounts: ReclaimableAccount[] }
     | { status: 'done'; summary: ReclaimSummary }
     | { status: 'failed'; message: string };
 
@@ -79,15 +80,16 @@ export function Reclaim() {
             if (session.current === id) setState(next);
         };
         try {
-            update({ accounts, status: 'signing' });
+            update({ accounts, status: 'preparing' });
             const plan = await planReclaim(connection, publicKey, accounts);
+            update({ accounts, status: 'signing' });
             const signed = await signAllTransactions(plan.transactions.map(({ transaction }) => transaction));
             update({ accounts, status: 'sending' });
             const summary = await sendReclaim(connection, plan, signed);
             update(
-                summary.signatures.length
+                summary.transactions.some(mayHaveLanded)
                     ? { status: 'done', summary }
-                    : { message: summary.errors.join('\n'), status: 'failed' },
+                    : { message: summary.transactions.map(describe).join('\n'), status: 'failed' },
             );
         } catch (error) {
             update({ message: errorMessage(error), status: 'failed' });
@@ -158,13 +160,14 @@ function Notice({
 }: {
     accounts: ReclaimableAccount[];
     onReclaim: () => void;
-    status: 'ready' | 'signing' | 'sending';
+    status: 'ready' | 'preparing' | 'signing' | 'sending';
     unsupported: string | undefined;
 }) {
     const explorerUrl = useExplorerUrl();
     const total = accounts.reduce((sum, { excess }) => sum + excess, 0n);
     const transactions = batchReclaimableAccounts(accounts).length;
     const pending = {
+        preparing: 'Preparing transactions…',
         ready: undefined,
         sending: `Sending ${plural(transactions, 'transaction')}…`,
         signing: 'Approve in your wallet…',
@@ -235,56 +238,98 @@ function Notice({
     );
 }
 
+function mayHaveLanded(result: ReclaimTransactionResult): boolean {
+    return result.status !== 'dropped';
+}
+
+function describe(result: ReclaimTransactionResult): string {
+    const transaction = `Transaction ${shorten(result.signature)}`;
+    switch (result.status) {
+        case 'reclaimed':
+            return `${transaction} reclaimed ${formatSol(result.reclaimed)} SOL.`;
+        case 'failed':
+            return `${transaction} landed but failed (${result.error}). Nothing was withdrawn; its fee is counted above.`;
+        case 'unknown':
+            return `${transaction} may have landed: ${result.error} It is not counted above; check it in the explorer.`;
+        case 'dropped':
+            return `${transaction} did not land: ${result.error}`;
+    }
+}
+
 function Summary({ onRescan, summary }: { onRescan: () => void; summary: ReclaimSummary }) {
     const explorerUrl = useExplorerUrl();
     const net = summary.reclaimed - summary.fees;
+    const issues = summary.transactions.filter(({ status }) => status !== 'reclaimed');
+    const unknown = summary.transactions.filter(({ status }) => status === 'unknown').length;
+    const atLeast = unknown > 0 ? '≥ ' : '';
 
     return (
         <section className="card summary">
-            <span className="check" aria-hidden>
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-            </span>
+            {issues.length === 0 && (
+                <span className="check" aria-hidden>
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                </span>
+            )}
             <p className="eyebrow">Reclaimed</p>
             <p className="amount">
+                {atLeast}
                 {formatSol(summary.reclaimed)}
                 <span className="unit">SOL</span>
             </p>
+            {unknown > 0 && (
+                <p className="fine">
+                    {plural(unknown, 'transaction')} may have landed but could not be read back, so these totals leave{' '}
+                    {unknown === 1 ? 'it' : 'them'} out.
+                </p>
+            )}
             <dl className="stats">
                 <div>
                     <dt>Accounts</dt>
-                    <dd>{summary.accounts}</dd>
+                    <dd>
+                        {atLeast}
+                        {summary.accounts}
+                    </dd>
                 </div>
                 <div>
                     <dt>Transactions</dt>
-                    <dd>{summary.signatures.length}</dd>
+                    <dd>{summary.transactions.filter(mayHaveLanded).length}</dd>
                 </div>
                 <div>
                     <dt>Network fees</dt>
-                    <dd>{formatSol(summary.fees)} SOL</dd>
+                    <dd>
+                        {atLeast}
+                        {formatSol(summary.fees)} SOL
+                    </dd>
                 </div>
                 <div>
                     <dt>Net to wallet</dt>
-                    <dd className={net > 0n ? 'positive' : undefined}>
-                        {net > 0n ? '+' : ''}
-                        {formatSol(net)} SOL
-                    </dd>
+                    {unknown > 0 ? (
+                        <dd>Unavailable</dd>
+                    ) : (
+                        <dd className={net > 0n ? 'positive' : undefined}>
+                            {net > 0n ? '+' : ''}
+                            {formatSol(net)} SOL
+                        </dd>
+                    )}
                 </div>
             </dl>
             <ul className="signatures">
-                {summary.signatures.map(signature => (
-                    <li key={signature}>
+                {summary.transactions.filter(mayHaveLanded).map(({ signature, status }) => (
+                    <li key={signature} data-status={status}>
                         <a href={explorerUrl(`tx/${signature}`)} target="_blank" rel="noreferrer">
                             {shorten(signature)} ↗
                         </a>
                     </li>
                 ))}
             </ul>
-            {summary.errors.length > 0 && (
-                <p className="callout" role="alert">
-                    {plural(summary.errors.length, 'transaction')} did not land: {summary.errors.join(' · ')}
-                </p>
+            {issues.length > 0 && (
+                <ul className="callout issues" role="alert">
+                    {issues.map(result => (
+                        <li key={result.signature}>{describe(result)}</li>
+                    ))}
+                </ul>
             )}
             <button type="button" className="secondary" onClick={onRescan}>
                 Check again

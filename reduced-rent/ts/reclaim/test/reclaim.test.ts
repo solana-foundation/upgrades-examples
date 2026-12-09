@@ -1,10 +1,17 @@
 import { getTokenDecoder, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
 import { Surfnet } from '@solana/surfpool';
-import { Connection, Keypair, PublicKey, type VersionedTransaction } from '@solana/web3.js';
+import { Connection, Keypair, MessageV1, PublicKey, type VersionedTransaction } from '@solana/web3.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { FEE_PER_TRANSACTION, findReclaimableAccounts, planReclaim, sendReclaim } from '../lib/reclaim';
+import {
+    FEE_PER_TRANSACTION,
+    findReclaimableAccounts,
+    planReclaim,
+    PRIORITY_FEE_LAMPORTS,
+    type ReclaimableAccount,
+    sendReclaim,
+} from '../lib/reclaim';
 import { type SeededAccount, seedOverfundedTokenAccounts } from '../scripts/seed';
 
 const NATIVE_MINT = 'So11111111111111111111111111111111111111112';
@@ -70,7 +77,7 @@ describe('reclaiming excess rent from token accounts', () => {
         }
     });
 
-    it('packs 150 withdrawals into three v1 transactions', async () => {
+    it('packs 150 withdrawals into three v1 transactions sized by simulation', async () => {
         const plan = await planReclaim(
             connection,
             owner.publicKey,
@@ -82,6 +89,11 @@ describe('reclaiming excess rent from token accounts', () => {
             expect(transaction.version).toBe(1);
             expect(transaction.message.staticAccountKeys.length).toBeLessThanOrEqual(64);
             expect(transaction.serialize().length).toBeLessThanOrEqual(4096);
+            expect(transaction.message).toBeInstanceOf(MessageV1);
+            const config = (transaction.message as MessageV1).transactionConfig;
+            expect(config?.priorityFeeLamports).toBe(PRIORITY_FEE_LAMPORTS);
+            expect(config?.computeUnitLimit).toBeGreaterThan(0);
+            expect(config?.loadedAccountsDataSizeLimit).toBeGreaterThan(0);
         }
     });
 
@@ -96,12 +108,16 @@ describe('reclaiming excess rent from token accounts', () => {
 
         expect(summary).toEqual({
             accounts: 150,
-            errors: [],
             fees: 3n * FEE_PER_TRANSACTION,
-            reclaimed: accounts.reduce((total, { excess }) => total + excess, 0n),
-            signatures: expect.any(Array),
+            reclaimed: totalExcess(accounts),
+            transactions: plan.transactions.map(({ accounts: batch }) => ({
+                accounts: batch.length,
+                fee: FEE_PER_TRANSACTION,
+                reclaimed: totalExcess(batch),
+                signature: expect.any(String),
+                status: 'reclaimed',
+            })),
         });
-        expect(summary.signatures).toHaveLength(3);
         expect(await connection.getBalance(owner.publicKey)).toBe(balanceBefore + summary.reclaimed - summary.fees);
 
         expect(await findReclaimableAccounts(connection, owner.publicKey)).toEqual([]);
@@ -124,14 +140,46 @@ describe('reclaiming excess rent from token accounts', () => {
 
         expect(summary).toEqual({
             accounts: 0,
-            errors: [],
             fees: FEE_PER_TRANSACTION,
             reclaimed: 0n,
-            signatures: expect.any(Array),
+            transactions: [
+                {
+                    accounts: 0,
+                    fee: FEE_PER_TRANSACTION,
+                    reclaimed: 0n,
+                    signature: expect.any(String),
+                    status: 'reclaimed',
+                },
+            ],
         });
         expect(await connection.getBalance(owner.publicKey)).toBe(balanceBefore - FEE_PER_TRANSACTION);
     });
+
+    it('reports a transaction that never landed without charging for it', async () => {
+        await seedOverfundedTokenAccounts(surfnet, connection, owner.address, TOKEN_PROGRAM_ADDRESS, 2);
+        const plan = await planReclaim(
+            connection,
+            owner.publicKey,
+            await findReclaimableAccounts(connection, owner.publicKey),
+        );
+        const balanceBefore = await connection.getBalance(owner.publicKey);
+
+        const unsigned = plan.transactions.map(({ transaction }) => transaction);
+        const summary = await sendReclaim(connection, plan, unsigned);
+
+        expect(summary).toEqual({
+            accounts: 0,
+            fees: 0n,
+            reclaimed: 0n,
+            transactions: [{ error: expect.any(String), signature: expect.any(String), status: 'dropped' }],
+        });
+        expect(await connection.getBalance(owner.publicKey)).toBe(balanceBefore);
+    });
 });
+
+function totalExcess(accounts: readonly ReclaimableAccount[]): bigint {
+    return accounts.reduce((total, { excess }) => total + excess, 0n);
+}
 
 function byAddress(a: { address: string }, b: { address: string }): number {
     return a.address.localeCompare(b.address);

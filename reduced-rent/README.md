@@ -29,8 +29,18 @@ NEXT_PUBLIC_RPC_URL=http://127.0.0.1:… NEXT_PUBLIC_WS_URL=ws://127.0.0.1:… j
 
 1. **Scan.** `getTokenAccountsByOwner` once per token program. Each account's minimum is `getMinimumBalanceForRentExemption` for its data length, read from the cluster rather than hard-coded, since rent is changing again in later phases. Its excess is whatever it holds above that.
 2. **Batch.** One `WithdrawExcessLamports` per account, from `@solana-program/token` or `@solana-program/token-2022`. A v1 message is rejected above 64 account addresses, and every batch spends one on the owner (fee payer, authority, and destination) and one on each token program it calls, so a transaction carries 62 withdrawals from one program or 61 across both.
-3. **Sign.** The page hands every transaction to the wallet's `signAllTransactions`, so it is one approval however many transactions there are.
-4. **Send.** Each signed transaction is sent and confirmed independently, then read back with `getTransaction`. The summary totals what each one actually moved, from its accounts' pre- and post-balances, and the fee it was charged, which counts transactions that landed but failed. Reading the chain rather than the scan keeps the summary honest when the scan is stale: a tab left open after reclaiming elsewhere reports nothing reclaimed, not the old excess.
+3. **Size.** Each batch becomes a kit v1 message (`createTransactionMessage({ version: 1 })`) with provisory resource limits, and `estimateResourceLimitsFactory({ rpc: connection.rpc })` simulates it to measure what it uses. The loaded accounts data size limit is set to that measurement and the compute unit limit to 10% above it, which costs nothing under v1's flat priority fee. If any batch fails to simulate, nothing is sent and the page asks for a rescan. The compiled message is handed over as a `@solana/web3.js` `VersionedTransaction`, the type wallet-adapter signs.
+4. **Sign.** The page hands every transaction to the wallet's `signAllTransactions`, so it is one approval however many transactions there are.
+5. **Send.** Each signed transaction is sent and confirmed independently, then read back with `getTransaction`, and comes back as one of four results:
+
+   | Result | Meaning | Counted in the totals |
+   |---|---|---|
+   | `reclaimed` | landed and succeeded | its accounts' balance changes and its fee |
+   | `failed` | landed and failed, so nothing moved | its fee |
+   | `unknown` | may have landed, but the RPC never returned it, e.g. after a confirmation error | nothing; the totals are shown as lower bounds and it is linked so you can check |
+   | `dropped` | certainly never landed: the RPC rejected it, or its blockhash expired | nothing; it cost nothing |
+
+   Every transaction the RPC accepted is looked up before it is classified, whatever went wrong while confirming it. The page shows the summary whenever anything may have landed. Reading the chain rather than the scan keeps it honest when the scan is stale: a tab left open after reclaiming elsewhere reports nothing reclaimed, not the old excess.
 
 ### Why v1
 
@@ -40,9 +50,9 @@ Each transaction's `TransactionConfig`:
 
 | Field | Value | Why |
 |---|---|---|
-| `computeUnitLimit` | 3,000 per withdrawal | Token (P-token) uses 276 CU per withdrawal and Token-2022 about 1,400 |
-| `loadedAccountsDataSizeLimit` | 4 MiB | Token-2022's program data alone is about 1.4 MB on mainnet; an unset limit is zero, not a default |
-| `priorityFeeLamports` | 5,000 | a total in lamports under v1, not a per-CU price |
+| `computeUnitLimit` | simulated, plus 10% | what the batch consumes: 17,112 CU for 62 Token withdrawals on Surfnet, 42,757 for 61 across both programs |
+| `loadedAccountsDataSizeLimit` | simulated | the program data and accounts the batch loads: 114,783 bytes for Token alone, 730,814 once Token-2022 is in; an unset limit is zero, not a default |
+| `priorityFeeLamports` | 5,000 | a pricing decision simulation cannot measure; a total in lamports under v1, not a per-CU price |
 
 ### What it skips
 
@@ -54,16 +64,19 @@ Each transaction's `TransactionConfig`:
 ## Testing
 
 ```sh
-just test    # Surfnet suite, no validator needed
+just test    # both suites, no validator needed
 just check   # what CI runs: fmt-check, lint, typecheck, test, build
 ```
 
 [`test/reclaim.test.ts`](ts/reclaim/test/reclaim.test.ts) boots a Surfnet in-process with [`@solana/surfpool`](https://www.npmjs.com/package/@solana/surfpool) and seeds 100 Token and 50 Token-2022 accounts for one owner, each at the pre-reduction minimum of `(data length + 128) × 6,960` lamports, alongside a wrapped SOL account and a fresh account at the current minimum, neither of which may be picked up. It then checks that:
 
 - the scan finds exactly the 150 over-funded accounts,
-- they pack into three v1 transactions of 62, 61, and 27 withdrawals, each within 64 addresses and 4,096 bytes,
+- they pack into three v1 transactions of 62, 61, and 27 withdrawals, each within 64 addresses and 4,096 bytes and carrying simulated resource limits,
 - one `signAllTransactions` pass, stood in for by the owner's keypair, reclaims all of them, and the summary matches both the scan and the chain: the reclaimed total equals the scanned excess, the fees are one signature plus the priority fee per transaction, the owner's balance moves by reclaimed minus fees, nothing is left to reclaim, and every token balance is unchanged,
-- re-sending an already-reclaimed scan reports nothing reclaimed and only the fee it paid.
+- re-sending an already-reclaimed scan reports nothing reclaimed and only the fee it paid,
+- a transaction the cluster rejects comes back `dropped` and costs nothing.
+
+[`test/send.test.ts`](ts/reclaim/test/send.test.ts) covers the outcomes a healthy Surfnet never produces, against a stubbed `Connection`: a landed failure that web3.js reports by rejecting with the raw `TransactionError`, a reclaim that landed despite a failed confirmation, a transaction the RPC never returns, an expired blockhash, an outright RPC rejection, and a wallet that signed over a fresher blockhash than the one planned.
 
 Surfpool's `sendTransaction` looks up the mint of every token account a transaction touches and fails if it is missing, even though simulation passes, so [`scripts/seed.ts`](ts/reclaim/scripts/seed.ts) writes a mint account for each token account it creates.
 
