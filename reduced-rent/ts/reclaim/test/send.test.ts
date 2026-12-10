@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     createReclaimTransactionMessage,
-    FEE_PER_TRANSACTION,
+    DEFAULT_PRIORITY_FEE_LAMPORTS,
+    feePerTransaction,
     type ReclaimableAccount,
     type ReclaimPlan,
     sendReclaim,
@@ -19,6 +20,7 @@ import {
 
 const PLANNED_BLOCKHASH = '11111111111111111111111111111111' as Blockhash;
 const WITHDRAWN = 1_000n;
+const FEE = feePerTransaction(DEFAULT_PRIORITY_FEE_LAMPORTS);
 
 type Overrides = Partial<
     Record<'confirmTransaction' | 'getLatestBlockhash' | 'getTransaction' | 'sendRawTransaction', unknown>
@@ -71,7 +73,7 @@ function landedResponse(transaction: VersionedTransaction, accounts: Reclaimable
     return {
         meta: {
             err,
-            fee: FEE_PER_TRANSACTION,
+            fee: FEE,
             postBalances: keys.map((key, index) =>
                 err === null && sources.has(key.address) ? preBalances[index]! - WITHDRAWN : preBalances[index]!,
             ),
@@ -106,12 +108,12 @@ describe('classifying sent reclaim transactions', () => {
 
         expect(await sendReclaim(rpc, plan, [transaction])).toEqual({
             accounts: 0,
-            fees: FEE_PER_TRANSACTION,
+            fees: FEE,
             reclaimed: 0n,
             transactions: [
                 {
                     error: expect.stringContaining('InstructionError'),
-                    fee: FEE_PER_TRANSACTION,
+                    fee: FEE,
                     signature: expect.any(String),
                     status: 'failed',
                 },
@@ -128,7 +130,7 @@ describe('classifying sent reclaim transactions', () => {
 
         expect(await sendReclaim(rpc, plan, [transaction])).toMatchObject({
             accounts: 2,
-            fees: FEE_PER_TRANSACTION,
+            fees: FEE,
             reclaimed: 2n * WITHDRAWN,
             transactions: [{ status: 'reclaimed' }],
         });
@@ -163,15 +165,16 @@ describe('classifying sent reclaim transactions', () => {
         ]);
     });
 
-    it('drops a transaction whose blockhash expired before it landed', async () => {
+    it('drops a transaction whose blockhash expired before it landed, after one lookup', async () => {
         const { plan, transaction } = await signedPlan();
-        const { rpc } = stubConnection({
+        const { connection, rpc } = stubConnection({
             confirmTransaction: vi.fn(() => Promise.reject(new TransactionExpiredBlockheightExceededError('sent'))),
         });
 
-        expect((await sendWithFakeTimers(rpc, plan, transaction)).transactions).toEqual([
+        expect((await sendReclaim(rpc, plan, [transaction])).transactions).toEqual([
             { error: expect.any(String), signature: expect.any(String), status: 'dropped' },
         ]);
+        expect(connection.getTransaction).toHaveBeenCalledTimes(1);
     });
 
     it('drops a transaction the RPC rejects without looking for it', async () => {

@@ -15,7 +15,7 @@ const CHAINS = {
 
 const CONNECTION_CONFIG = {
     commitment: 'confirmed' as const,
-    wsEndpoint: process.env.NEXT_PUBLIC_WS_URL || undefined,
+    wsEndpoint: (process.env.NEXT_PUBLIC_RPC_URL && process.env.NEXT_PUBLIC_WS_URL) || undefined,
 };
 
 function rpcEndpoint(network: Cluster): string {

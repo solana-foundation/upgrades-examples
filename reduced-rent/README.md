@@ -52,7 +52,7 @@ Each transaction's `TransactionConfig`:
 |---|---|---|
 | `computeUnitLimit` | simulated, plus 10% | what the batch consumes: 17,112 CU for 62 Token withdrawals on Surfnet, 42,757 for 61 across both programs |
 | `loadedAccountsDataSizeLimit` | simulated | the program data and accounts the batch loads: 114,783 bytes for Token alone, 730,814 once Token-2022 is in; an unset limit is zero, not a default |
-| `priorityFeeLamports` | 5,000 | a pricing decision simulation cannot measure; a total in lamports under v1, not a per-CU price |
+| `priorityFeeLamports` | 5,000, or `NEXT_PUBLIC_PRIORITY_FEE_LAMPORTS` | a pricing decision simulation cannot measure; a total in lamports under v1, not a per-CU price |
 
 ### What it skips
 
@@ -60,6 +60,7 @@ Each transaction's `TransactionConfig`:
 - **Mints and multisigs.** The same instruction reclaims them, signed by the mint authority, by the mint itself once its authority is revoked, or by the multisig's signers. This page only scans the token accounts a wallet owns.
 - **Program-owned accounts.** The token programs can only move lamports out of accounts they own. A program reclaims from its own PDAs with an instruction of its own; see [program-examples `basics/realloc`](https://github.com/solana-foundation/program-examples/tree/main/basics/realloc).
 - **Wallets that cannot batch.** For a wallet without v1 support, or one that cannot sign without sending, the reclaim button is disabled and a notice says why.
+- **Reclaims that cost more than they return.** If the estimated fees for all its transactions reach the total excess, the reclaim button is disabled.
 
 ## Testing
 
@@ -76,7 +77,7 @@ just check   # what CI runs: fmt-check, lint, typecheck, test, build
 - re-sending an already-reclaimed scan reports nothing reclaimed and only the fee it paid,
 - a transaction the cluster rejects comes back `dropped` and costs nothing.
 
-[`test/send.test.ts`](ts/reclaim/test/send.test.ts) covers the outcomes a healthy Surfnet never produces, against a stubbed `Connection`: a landed failure that web3.js reports by rejecting with the raw `TransactionError`, a reclaim that landed despite a failed confirmation, a transaction the RPC never returns, an expired blockhash, an outright RPC rejection, and a wallet that signed over a fresher blockhash than the one planned.
+[`test/send.test.ts`](ts/reclaim/test/send.test.ts) covers the outcomes a healthy Surfnet never produces, against a stubbed `Connection`: a landed failure that web3.js reports by rejecting with the raw `TransactionError`, a reclaim that landed despite a failed confirmation, a transaction the RPC never returns, one whose confirmation failed for another reason, an expired blockhash, an outright RPC rejection, and a wallet that signed over a fresher blockhash than the one planned.
 
 Surfpool's `sendTransaction` looks up the mint of every token account a transaction touches and fails if it is missing, even though simulation passes, so [`scripts/seed.ts`](ts/reclaim/scripts/seed.ts) writes a mint account for each token account it creates.
 
@@ -86,7 +87,7 @@ Surfpool's `sendTransaction` looks up the mint of every token account a transact
 ts/reclaim/app/          Next.js app: layout, wallet and connection providers, the page
 ts/reclaim/components/   the reclaim flow (scan, notice, sign, summary), network select, public RPC warning
 ts/reclaim/lib/          scan, batch, build, and send, shared by the page and the tests
-ts/reclaim/test/         the Surfnet test suite
+ts/reclaim/test/         the Surfnet suite and the stubbed send-outcome suite
 ts/reclaim/scripts/      Surfnet seeding, shared by the tests and `just surfnet`
 ```
 

@@ -34,10 +34,12 @@ import {
     VersionedTransaction,
 } from '@solana/web3.js';
 
-export const PRIORITY_FEE_LAMPORTS = 5_000n;
+export const DEFAULT_PRIORITY_FEE_LAMPORTS = 5_000n;
 
 /** A v1 fee is 5,000 lamports per signature plus `priorityFeeLamports`, and each reclaim transaction has one signer. */
-export const FEE_PER_TRANSACTION = 5_000n + PRIORITY_FEE_LAMPORTS;
+export function feePerTransaction(priorityFeeLamports: bigint): bigint {
+    return 5_000n + priorityFeeLamports;
+}
 
 /** v1 messages are rejected above 64 account addresses, which binds well before the 4,096-byte size limit. */
 const MAX_ACCOUNT_ADDRESSES = 64;
@@ -150,6 +152,7 @@ export function createReclaimTransactionMessage(
     owner: Address,
     accounts: readonly ReclaimableAccount[],
     lifetime: { blockhash: Blockhash; lastValidBlockHeight: bigint },
+    priorityFeeLamports = DEFAULT_PRIORITY_FEE_LAMPORTS,
 ) {
     // The wallet signs later; the noop signer only marks the owner as the instruction's required signer.
     const authority = createNoopSigner(owner);
@@ -164,7 +167,7 @@ export function createReclaimTransactionMessage(
         m => setTransactionMessageFeePayer(owner, m),
         m => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
         m => appendTransactionMessageInstructions(instructions, m),
-        m => setTransactionMessagePriorityFeeLamports(PRIORITY_FEE_LAMPORTS, m),
+        m => setTransactionMessagePriorityFeeLamports(priorityFeeLamports, m),
         fillTransactionMessageProvisoryResourceLimits,
     );
 }
@@ -177,12 +180,13 @@ export async function planReclaim(
     connection: Connection,
     owner: PublicKey,
     accounts: readonly ReclaimableAccount[],
+    priorityFeeLamports = DEFAULT_PRIORITY_FEE_LAMPORTS,
 ): Promise<ReclaimPlan> {
     const estimateResourceLimits = estimateResourceLimitsFactory({ rpc: connection.rpc });
     const lifetime = await connection.getLatestBlockhash();
     const transactions = await Promise.all(
         batchReclaimableAccounts(accounts).map(async (batch, index) => {
-            const draft = createReclaimTransactionMessage(owner.address, batch, lifetime);
+            const draft = createReclaimTransactionMessage(owner.address, batch, lifetime, priorityFeeLamports);
             const limits = await estimateResourceLimits(draft, { commitment: 'confirmed' }).catch((error: unknown) => {
                 // kit's estimation errors say only to inspect `cause`, which holds the simulation's own error.
                 const reason = error instanceof Error && error.cause instanceof Error ? error.cause : error;
@@ -267,9 +271,11 @@ async function sendAndRead(
         }
     }
 
-    const landed = await getLandedTransaction(connection, signature);
+    // web3.js checks the signature's status once more before reporting an expired blockhash, so one lookup is enough.
+    const expired = problem instanceof TransactionExpiredBlockheightExceededError;
+    const landed = await getLandedTransaction(connection, signature, expired ? 1 : 10);
     if (!landed) {
-        if (problem instanceof TransactionExpiredBlockheightExceededError) {
+        if (expired) {
             return { error: 'Its blockhash expired before it landed.', signature, status: 'dropped' };
         }
         const error = problem === undefined ? 'It confirmed, but the RPC did not return it.' : errorMessage(problem);
@@ -297,19 +303,21 @@ async function sendAndRead(
  */
 async function confirmationLifetime(connection: Connection, plan: ReclaimPlan, transaction: VersionedTransaction) {
     const { recentBlockhash } = transaction.message;
-    if (recentBlockhash === plan.blockhash) return plan;
+    if (recentBlockhash === plan.blockhash) {
+        return { blockhash: plan.blockhash, lastValidBlockHeight: plan.lastValidBlockHeight };
+    }
     const { lastValidBlockHeight } = await connection.getLatestBlockhash('processed');
     return { blockhash: recentBlockhash, lastValidBlockHeight };
 }
 
 /** An RPC node can report a signature confirmed a moment before it serves the transaction itself. */
-async function getLandedTransaction(connection: Connection, signature: string) {
-    for (let attempt = 0; attempt < 10; attempt++) {
+async function getLandedTransaction(connection: Connection, signature: string, attempts: number) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
         const response = await connection
             .getTransaction(signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 1 })
             .catch(() => null);
         if (response?.meta) return { meta: response.meta, transaction: response.transaction };
-        await new Promise(resolve => setTimeout(resolve, 500));
+        if (attempt < attempts) await new Promise(resolve => setTimeout(resolve, 500));
     }
     return null;
 }

@@ -5,16 +5,19 @@ import { Connection, Keypair, MessageV1, PublicKey, type VersionedTransaction } 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-    FEE_PER_TRANSACTION,
+    feePerTransaction,
     findReclaimableAccounts,
     planReclaim,
-    PRIORITY_FEE_LAMPORTS,
     type ReclaimableAccount,
     sendReclaim,
 } from '../lib/reclaim';
 import { type SeededAccount, seedOverfundedTokenAccounts } from '../scripts/seed';
 
 const NATIVE_MINT = 'So11111111111111111111111111111111111111112';
+
+/** Not the default, so the tests show the configured priority fee is the one the cluster charges. */
+const PRIORITY_FEE_LAMPORTS = 12_345n;
+const FEE = feePerTransaction(PRIORITY_FEE_LAMPORTS);
 
 const tokenDecoder = getTokenDecoder();
 
@@ -82,6 +85,7 @@ describe('reclaiming excess rent from token accounts', () => {
             connection,
             owner.publicKey,
             await findReclaimableAccounts(connection, owner.publicKey),
+            PRIORITY_FEE_LAMPORTS,
         );
 
         expect(plan.transactions.map(({ accounts }) => accounts.length)).toEqual([62, 61, 27]);
@@ -102,17 +106,17 @@ describe('reclaiming excess rent from token accounts', () => {
         const tokenAccountsBefore = await fetchTokenAccounts();
         const balanceBefore = await connection.getBalance(owner.publicKey);
 
-        const plan = await planReclaim(connection, owner.publicKey, accounts);
+        const plan = await planReclaim(connection, owner.publicKey, accounts, PRIORITY_FEE_LAMPORTS);
         const signed = await signAllTransactions(plan.transactions.map(({ transaction }) => transaction));
         const summary = await sendReclaim(connection, plan, signed);
 
         expect(summary).toEqual({
             accounts: 150,
-            fees: 3n * FEE_PER_TRANSACTION,
+            fees: 3n * FEE,
             reclaimed: totalExcess(accounts),
             transactions: plan.transactions.map(({ accounts: batch }) => ({
                 accounts: batch.length,
-                fee: FEE_PER_TRANSACTION,
+                fee: FEE,
                 reclaimed: totalExcess(batch),
                 signature: expect.any(String),
                 status: 'reclaimed',
@@ -127,11 +131,11 @@ describe('reclaiming excess rent from token accounts', () => {
     it('reports only what moved when the scan is stale', async () => {
         await seedOverfundedTokenAccounts(surfnet, connection, owner.address, TOKEN_PROGRAM_ADDRESS, 3);
         const stale = await findReclaimableAccounts(connection, owner.publicKey);
-        const first = await planReclaim(connection, owner.publicKey, stale);
+        const first = await planReclaim(connection, owner.publicKey, stale, PRIORITY_FEE_LAMPORTS);
         await sendReclaim(connection, first, await signAllTransactions(first.transactions.map(t => t.transaction)));
 
         const balanceBefore = await connection.getBalance(owner.publicKey);
-        const again = await planReclaim(connection, owner.publicKey, stale);
+        const again = await planReclaim(connection, owner.publicKey, stale, PRIORITY_FEE_LAMPORTS);
         const summary = await sendReclaim(
             connection,
             again,
@@ -140,19 +144,19 @@ describe('reclaiming excess rent from token accounts', () => {
 
         expect(summary).toEqual({
             accounts: 0,
-            fees: FEE_PER_TRANSACTION,
+            fees: FEE,
             reclaimed: 0n,
             transactions: [
                 {
                     accounts: 0,
-                    fee: FEE_PER_TRANSACTION,
+                    fee: FEE,
                     reclaimed: 0n,
                     signature: expect.any(String),
                     status: 'reclaimed',
                 },
             ],
         });
-        expect(await connection.getBalance(owner.publicKey)).toBe(balanceBefore - FEE_PER_TRANSACTION);
+        expect(await connection.getBalance(owner.publicKey)).toBe(balanceBefore - FEE);
     });
 
     it('reports a transaction that never landed without charging for it', async () => {
@@ -161,6 +165,7 @@ describe('reclaiming excess rent from token accounts', () => {
             connection,
             owner.publicKey,
             await findReclaimableAccounts(connection, owner.publicKey),
+            PRIORITY_FEE_LAMPORTS,
         );
         const balanceBefore = await connection.getBalance(owner.publicKey);
 

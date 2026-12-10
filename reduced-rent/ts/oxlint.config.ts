@@ -3,6 +3,6 @@ import { defineConfig } from 'oxlint';
 
 export default defineConfig({
     extends: [solanaConfig],
-    ignorePatterns: ['dist', 'node_modules'],
+    ignorePatterns: ['.next', 'node_modules', 'out'],
     options: { typeAware: true },
 });

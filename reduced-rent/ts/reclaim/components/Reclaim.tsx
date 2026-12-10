@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
     batchReclaimableAccounts,
+    DEFAULT_PRIORITY_FEE_LAMPORTS,
     errorMessage,
-    FEE_PER_TRANSACTION,
+    feePerTransaction,
     findReclaimableAccounts,
     planReclaim,
     type ReclaimableAccount,
@@ -22,6 +23,8 @@ type State =
     | { status: 'ready' | 'preparing' | 'signing' | 'sending'; accounts: ReclaimableAccount[] }
     | { status: 'done'; summary: ReclaimSummary }
     | { status: 'failed'; message: string };
+
+const PRIORITY_FEE_LAMPORTS = BigInt(process.env.NEXT_PUBLIC_PRIORITY_FEE_LAMPORTS || DEFAULT_PRIORITY_FEE_LAMPORTS);
 
 const SOL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 9 });
 
@@ -81,7 +84,7 @@ export function Reclaim() {
         };
         try {
             update({ accounts, status: 'preparing' });
-            const plan = await planReclaim(connection, publicKey, accounts);
+            const plan = await planReclaim(connection, publicKey, accounts, PRIORITY_FEE_LAMPORTS);
             update({ accounts, status: 'signing' });
             const signed = await signAllTransactions(plan.transactions.map(({ transaction }) => transaction));
             update({ accounts, status: 'sending' });
@@ -166,6 +169,9 @@ function Notice({
     const explorerUrl = useExplorerUrl();
     const total = accounts.reduce((sum, { excess }) => sum + excess, 0n);
     const transactions = batchReclaimableAccounts(accounts).length;
+    const fees = feePerTransaction(PRIORITY_FEE_LAMPORTS) * BigInt(transactions);
+    const blocked =
+        unsupported ?? (total <= fees ? 'The network fees would cost at least as much as this reclaims.' : undefined);
     const pending = {
         preparing: 'Preparing transactions…',
         ready: undefined,
@@ -191,17 +197,16 @@ function Notice({
                 <button
                     type="button"
                     className="primary"
-                    disabled={pending !== undefined || unsupported !== undefined}
+                    disabled={pending !== undefined || blocked !== undefined}
                     onClick={onReclaim}
                 >
                     {pending ?? `Reclaim ${formatSol(total)} SOL`}
                 </button>
                 <p className="fine">
-                    {plural(transactions, 'v1 transaction')}, one approval · ~
-                    {formatSol(FEE_PER_TRANSACTION * BigInt(transactions))} SOL in fees
+                    {plural(transactions, 'v1 transaction')}, one approval · ~{formatSol(fees)} SOL in fees
                 </p>
             </div>
-            {unsupported && <p className="callout">{unsupported}</p>}
+            {blocked && <p className="callout">{blocked}</p>}
             <details className="accounts">
                 <summary>View {plural(accounts.length, 'account')}</summary>
                 <div className="table-scroll">
