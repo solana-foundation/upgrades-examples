@@ -1,0 +1,492 @@
+:root {
+    --bg: oklch(0.985 0.003 286);
+    --fg: oklch(0.21 0.006 286);
+    --muted: oklch(0.52 0.012 286);
+    --card: oklch(1 0 0);
+    --border: oklch(0.91 0.006 286);
+    --border-low: oklch(0.95 0.004 286);
+    --accent: oklch(0.5 0.12 162);
+    --accent-soft: oklch(0.95 0.045 162);
+    --error: oklch(0.58 0.22 27);
+    --warning: oklch(0.72 0.15 75);
+    --radius: 1rem;
+    color-scheme: light dark;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: oklch(0.16 0.005 286);
+        --fg: oklch(0.96 0.003 286);
+        --muted: oklch(0.7 0.01 286);
+        --card: oklch(0.205 0.006 286);
+        --border: oklch(0.29 0.008 286);
+        --border-low: oklch(0.25 0.007 286);
+        --accent: oklch(0.78 0.14 162);
+        --accent-soft: oklch(0.27 0.05 162);
+        --error: oklch(0.7 0.19 25);
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+}
+
+a {
+    color: inherit;
+}
+
+code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.875em;
+}
+
+main {
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 40px;
+}
+
+.brand {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.network {
+    height: 40px;
+    padding: 0 0.75rem;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--fg);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+}
+
+.toolbar .wallet-adapter-button,
+.prompt .wallet-adapter-button {
+    height: 40px;
+    padding: 0 1rem;
+    font-size: 0.875rem;
+    border-radius: 0.75rem;
+    background: var(--fg);
+    color: var(--card);
+}
+
+.toolbar .wallet-adapter-button:not([disabled]):hover,
+.prompt .wallet-adapter-button:not([disabled]):hover {
+    background: var(--fg);
+    opacity: 0.88;
+}
+
+.toolbar .wallet-adapter-button-start-icon,
+.toolbar .wallet-adapter-button-start-icon img {
+    width: 20px;
+    height: 20px;
+}
+
+.intro {
+    margin-top: 1.5rem;
+}
+
+.intro h1 {
+    font-size: clamp(1.75rem, 5vw, 2.375rem);
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    margin: 0 0 0.875rem;
+}
+
+.intro p {
+    margin: 0;
+    color: var(--muted);
+    max-width: 36rem;
+}
+
+.card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.75rem;
+    box-shadow:
+        0 1px 2px rgb(0 0 0 / 0.04),
+        0 8px 24px rgb(0 0 0 / 0.04);
+}
+
+.eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.eyebrow.error {
+    color: var(--error);
+}
+
+.notice .eyebrow,
+.summary .eyebrow {
+    color: var(--accent);
+}
+
+.notice {
+    border-color: color-mix(in oklch, var(--accent) 35%, var(--border));
+    background: radial-gradient(120% 90% at 0% 0%, var(--accent-soft), transparent 65%), var(--card);
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 60%, transparent);
+    animation: pulse 2s ease-out infinite;
+}
+
+@keyframes pulse {
+    to {
+        box-shadow: 0 0 0 8px transparent;
+    }
+}
+
+.amount {
+    margin: 0.625rem 0 0.375rem;
+    font-size: clamp(2.25rem, 9vw, 3.25rem);
+    font-weight: 650;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+}
+
+.unit {
+    margin-left: 0.5rem;
+    font-size: 0.4em;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--muted);
+}
+
+.lede,
+.message {
+    margin: 0 0 1.5rem;
+    color: var(--muted);
+    max-width: 34rem;
+}
+
+.message {
+    margin-top: 0.5rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.empty .message {
+    margin-bottom: 0;
+}
+
+.cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+}
+
+.fine {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--muted);
+}
+
+button.primary,
+button.secondary {
+    height: 44px;
+    padding: 0 1.25rem;
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    border-radius: 0.75rem;
+    cursor: pointer;
+    transition:
+        opacity 120ms ease,
+        transform 120ms ease;
+}
+
+button.primary {
+    border: none;
+    background: var(--fg);
+    color: var(--card);
+}
+
+button.secondary {
+    height: 40px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--fg);
+}
+
+button.primary:not([disabled]):hover,
+button.secondary:hover {
+    opacity: 0.88;
+}
+
+button.primary:not([disabled]):active {
+    transform: translateY(1px);
+}
+
+button[disabled] {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.callout {
+    margin: 1.25rem 0 0;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--warning);
+    border-radius: 0.625rem;
+}
+
+main > .callout {
+    margin: 0;
+}
+
+.accounts {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-low);
+}
+
+.accounts summary {
+    cursor: pointer;
+    font-size: 0.875rem;
+    color: var(--muted);
+    list-style: none;
+}
+
+.accounts summary::-webkit-details-marker {
+    display: none;
+}
+
+.accounts summary::before {
+    content: '›';
+    display: inline-block;
+    width: 1rem;
+    transition: transform 120ms ease;
+}
+
+.accounts[open] summary::before {
+    transform: rotate(90deg);
+}
+
+.table-scroll {
+    max-height: 20rem;
+    margin-top: 0.75rem;
+    overflow-y: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+}
+
+th {
+    position: sticky;
+    top: 0;
+    padding: 0.5rem 0.75rem 0.5rem 0;
+    text-align: left;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--card);
+}
+
+td {
+    padding: 0.5rem 0.75rem 0.5rem 0;
+    border-top: 1px solid var(--border-low);
+}
+
+th:last-child,
+td:last-child {
+    padding-right: 0;
+}
+
+.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.mono,
+.signatures a {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.mono {
+    text-decoration: none;
+}
+
+.mono:hover {
+    text-decoration: underline;
+}
+
+.scanning {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--muted);
+}
+
+.spinner {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--border);
+    border-top-color: var(--fg);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.prompt {
+    padding: 2.5rem 1.75rem;
+    text-align: center;
+}
+
+.prompt h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.25rem;
+    letter-spacing: -0.015em;
+}
+
+.prompt .lede {
+    margin-inline: auto;
+}
+
+.prompt .wallet-adapter-dropdown {
+    display: inline-block;
+}
+
+.check {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 1rem;
+    border-radius: 50%;
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 1.25rem 0 0;
+}
+
+.stats div {
+    padding: 0.75rem 0.875rem;
+    background: var(--bg);
+    border: 1px solid var(--border-low);
+    border-radius: 0.75rem;
+}
+
+.stats dt {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.stats dd {
+    margin: 0.125rem 0 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.positive {
+    color: var(--accent);
+}
+
+.signatures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1.25rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+.signatures a {
+    display: inline-block;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+    text-decoration: none;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.signatures a:hover {
+    border-color: var(--fg);
+}
+
+.signatures [data-status='failed'] a {
+    border-color: var(--error);
+    color: var(--error);
+}
+
+.signatures [data-status='unknown'] a {
+    border-color: var(--warning);
+}
+
+.issues {
+    margin: 0 0 1.25rem;
+    padding-left: 2rem;
+}
+
+.issues li + li {
+    margin-top: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dot,
+    .spinner {
+        animation-duration: 0s;
+    }
+}
