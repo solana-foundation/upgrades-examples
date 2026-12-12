@@ -8,11 +8,21 @@
  */
 
 import { findProgrammaticSignerPda } from '@solana-program/ed25519-programmatic-signer';
-import { getTransferToATAInstructionPlanAsync } from '@solana-program/token';
-import { type Address, createNoopSigner, generateKeyPairSigner, lamports, signBytes } from '@solana/kit';
+import {
+    getCreateAssociatedTokenIdempotentInstructionAsync,
+    getTransferCheckedInstruction,
+} from '@solana-program/token';
+import {
+    type Address,
+    createNoopSigner,
+    generateKeyPairSigner,
+    getTransactionSize,
+    lamports,
+    signBytes,
+} from '@solana/kit';
 
 import { assertProgramsDeployed, createFundedClient } from './lib/cluster';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount, nextNonce } from './lib/spl-nonce';
 import { associatedTokenAddress, DECIMALS, uiAmount } from './lib/token';
 
@@ -49,45 +59,54 @@ console.log(`  mint:        ${mint}`);
 console.log(`  PDA account: ${pdaAccount} holds ${uiAmount(await balance(pdaAccount))}`);
 console.log(`  recipient:   ${recipient} (no token account yet; the PDA creates it)`);
 const nonceAccount = await createNonceAccount(relayer, pda);
-const { nonce } = (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data;
+const { nonce } = (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data;
 console.log(`  nonce account: ${nonceAccount}`);
 console.log(`  nonce:         ${nonce}`);
 
-// The cold side: `transferToATA` from the token client, with the PDA as payer
-// and owner (a noop signer, since it has no key), compiled into an execution
-// message, wrapped in an authorization message, and signed. Nothing here needs
-// an RPC.
+// The cold side: the recipient's token account is created with the PDA as
+// payer, and the tokens move with a TransferChecked the PDA signs. The PDA is
+// a noop signer, since it has no key. Both instructions go into one execution
+// message, which the cold key signs. Nothing here needs an RPC.
 console.log('\n== signing on the cold side ==');
 const pdaSigner = createNoopSigner(pda);
-const withdrawal = await getTransferToATAInstructionPlanAsync({
-    amount: AMOUNT,
-    authority: pdaSigner,
-    decimals: DECIMALS,
-    mint,
-    payer: pdaSigner,
-    recipient,
+const recipientAccount = await associatedTokenAddress(recipient, mint);
+const message = executionMessage({
+    additionalSigners: [authority.address],
+    expectedNonce: nonce,
+    instructions: [
+        await getCreateAssociatedTokenIdempotentInstructionAsync({ mint, owner: recipient, payer: pdaSigner }),
+        getTransferCheckedInstruction({
+            amount: AMOUNT,
+            authority: pdaSigner,
+            decimals: DECIMALS,
+            destination: recipientAccount,
+            mint,
+            source: pdaAccount,
+        }),
+    ],
+    nonceAccount,
+    nonceAuthority: pda,
 });
-const execution = executionMessage(pda, withdrawal, nonce);
-const authorization = authorizationMessage(execution, nonceAccount, pda, [authority.address]);
-const signature = await signBytes(authority.keyPair.privateKey, authorization);
-const nextNonceValue = await nextNonce(nonceAccount, nonce, execution);
+const signature = await signBytes(authority.keyPair.privateKey, message);
+const nextNonceValue = await nextNonce(nonceAccount, nonce, message);
 console.log(
-    `  execution message:     ${execution.length} bytes, 2 instructions (CreateAssociatedTokenAccountIdempotent, TransferChecked)`,
+    `  execution message: ${message.length} bytes, 3 instructions (ConsumeNonce, CreateAssociatedTokenAccountIdempotent, TransferChecked)`,
 );
-console.log(`  authorization message: ${authorization.length} bytes`);
 
 console.log('\n== relayed ==');
-const { context: relay } = await relayer.ed25519Signer.instructions
-    .submit({ message: authorization, signatures: [signature] })
-    .sendTransaction();
-console.log(`  landed:        ${relay.signature}`);
+const { context: relay } = await relayer.sendTransaction(
+    relayer.ed25519ProgrammaticSigner.instructions.execute(
+        executeInput(message, new Map([[authority.address, signature]])),
+    ),
+);
+console.log(`  relay transaction: ${getTransactionSize(relay.transaction)} bytes`);
+console.log(`  landed:            ${relay.signature}`);
 const fetched = await relayer.rpc
     .getTransaction(relay.signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 })
     .send();
-console.log(`  compute units: ${fetched?.meta?.computeUnitsConsumed}`);
+console.log(`  compute units:     ${fetched?.meta?.computeUnitsConsumed}`);
 
 console.log('\n== read back ==');
-const recipientAccount = await associatedTokenAddress(recipient, mint);
 const received = await balance(recipientAccount);
 console.log(
     `  recipient account: ${recipientAccount} holds ${uiAmount(received)} (created by the PDA, which paid its rent)`,
@@ -100,7 +119,7 @@ console.log(`  PDA account:       holds ${uiAmount(left)}`);
 if (left !== SUPPLY - AMOUNT) {
     throw new Error(`expected the PDA to hold ${SUPPLY - AMOUNT}`);
 }
-const { nonce: advanced } = (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data;
+const { nonce: advanced } = (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data;
 console.log(`  nonce after:       ${advanced}`);
 console.log(`  expected:          ${nextNonceValue}`);
 if (advanced !== nextNonceValue) {

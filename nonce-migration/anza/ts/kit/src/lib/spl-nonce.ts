@@ -1,17 +1,14 @@
 /**
- * Creating and reading SPL nonce accounts, and computing their next value.
+ * Creating programmatic signer nonce accounts, and computing their next value.
  *
- * An SPL nonce account belongs to the Nonce program, not the System program.
- * It stores a value, an authority, and the slot it was created in. The value
- * is consumed by the executor on behalf of its authority, which for these
- * examples is the programmatic signer PDA.
+ * A nonce account belongs to the programmatic signer program, not the System
+ * program. It stores a value, an authority, and the slot it was initialized
+ * in. `Execute` consumes the value named by the execution message's
+ * `ConsumeNonce` marker on behalf of the authority, which for these examples
+ * is the programmatic signer PDA.
  */
 
-import {
-    findTransitionSignerPda,
-    getNonceEncoder,
-    NONCE_PROGRAM_ADDRESS,
-} from '@solana-program/ed25519-programmatic-signer';
+import { ED25519_PROGRAMMATIC_SIGNER_PROGRAM_ADDRESS, getNonceSize } from '@solana-program/ed25519-programmatic-signer';
 import {
     type Address,
     generateKeyPairSigner,
@@ -23,13 +20,12 @@ import {
 
 import type { Client } from './cluster';
 
-/** The domain tag the Nonce program hashes into every successor value. */
-const NONCE_STEP_TAG = 'spl-nonce::step::v1';
+/** The domain tag the program hashes into every value that follows an `Execute`. */
+const NONCE_EXECUTE_TAG = 'spl-programmatic-signer::nonce::execute::v1';
 
 /**
  * Creates and initializes a nonce account for `authority`, paid for by the
- * client's payer. The Anza JavaScript client has no helper for this yet; the
- * Rust one does.
+ * client's payer. The JavaScript client has no helper for this.
  *
  * Creation and initialization travel in one transaction so nothing can claim
  * the funded, uninitialized account in between. The authority does not sign;
@@ -37,32 +33,32 @@ const NONCE_STEP_TAG = 'spl-nonce::step::v1';
  */
 export async function createNonceAccount(client: Client, authority: Address): Promise<Address> {
     const nonceAccount = await generateKeyPairSigner();
-    const space = getNonceEncoder().fixedSize;
     await client.sendTransaction([
         client.system.instructions.createAccount({
-            lamports: await client.getMinimumBalance(space),
+            lamports: await client.getMinimumBalance(getNonceSize()),
             newAccount: nonceAccount,
-            programAddress: NONCE_PROGRAM_ADDRESS,
-            space,
+            programAddress: ED25519_PROGRAMMATIC_SIGNER_PROGRAM_ADDRESS,
+            space: getNonceSize(),
         }),
-        client.nonce.instructions.initialize({ authority, nonceAccount: nonceAccount.address }),
+        client.ed25519ProgrammaticSigner.instructions.initializeNonce({
+            authority,
+            nonceAccount: nonceAccount.address,
+        }),
     ]);
     return nonceAccount.address;
 }
 
 /**
- * The value `nonceAccount` will hold after `executionMessage` runs. The Anza
- * JavaScript client has no helper for this yet; the Rust one does.
+ * The value `nonceAccount` will hold after `Execute` runs `executionMessage`
+ * over `currentNonce`. The JavaScript client has no helper for this.
  *
- * A System nonce advances to an unpredictable future blockhash. An SPL nonce
- * advances to a hash of its current value, the Executor's transition signer,
- * and the message that ran, so the signer knows the successor before anything
- * is sent. That is what lets a
+ * A System nonce advances to an unpredictable future blockhash. This nonce
+ * advances to a hash of its current value and the message that ran, so the
+ * signer knows the successor before anything is sent. That is what lets a
  * chain of actions be signed up front, each valid only after the one before.
  *
- * Mirrors `Nonce::derive_next_nonce` and `derive_transition_commitment` in the
- * Anza crates: the commitment is the SHA-256 of the execution message's wire
- * bytes, version prefix included.
+ * Mirrors `Nonce::derive_execute_nonce` in core: the message hash is the
+ * SHA-256 of the execution message's wire bytes, version prefix included.
  */
 export async function nextNonce(
     nonceAccount: Address,
@@ -70,15 +66,12 @@ export async function nextNonce(
     executionMessage: ReadonlyUint8Array,
 ): Promise<Address> {
     const addressEncoder = getAddressEncoder();
-    const [transitionSigner] = await findTransitionSignerPda();
-    const transitionCommitment = await sha256(executionMessage);
     const next = await sha256(
-        getUtf8Encoder().encode(NONCE_STEP_TAG),
-        addressEncoder.encode(NONCE_PROGRAM_ADDRESS),
+        getUtf8Encoder().encode(NONCE_EXECUTE_TAG),
+        addressEncoder.encode(ED25519_PROGRAMMATIC_SIGNER_PROGRAM_ADDRESS),
         addressEncoder.encode(nonceAccount),
         addressEncoder.encode(currentNonce),
-        addressEncoder.encode(transitionSigner),
-        transitionCommitment,
+        await sha256(executionMessage),
     );
     return getBase58Decoder().decode(next) as Address;
 }

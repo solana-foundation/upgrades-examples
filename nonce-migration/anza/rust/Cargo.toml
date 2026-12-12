@@ -12,19 +12,17 @@ unsafe_code = "forbid"
 all = { level = "deny", priority = -1 }
 
 [dependencies]
-anyhow = "1"
+anyhow = "1.0.105"
 
 # The encoding v1 messages use. `airgapped` decodes a received message with it.
 wincode = "0.6.3"
 
-# The released Anza client and interface crates. scripts/setup-programs.sh
-# builds the programs from the commit they were released at.
-spl-ed25519-signer-client = "1.0.0"
-spl-ed25519-signer-interface = "2.0.0"
-spl-message-executor-client = "1.0.0"
-spl-message-executor-interface = "2.0.0"
-spl-nonce-client = "1.0.0"
-spl-nonce-interface = "2.0.0"
+# The released Anza crates: the core every programmatic signer program shares
+# (messages, instructions, nonce state, errors) and the Ed25519 program's
+# interface (program id, signing). scripts/setup-programs.sh builds the program
+# from the commit the interface was released at.
+spl-programmatic-signer-core = { version = "1.0.0", features = ["client"] }
+spl-ed25519-programmatic-signer-interface = { version = "1.0.0", features = ["client"] }
 
 # The token crates the pinned Anza CLI builds `migrate token` with, at the
 # versions its workspace pins.
@@ -38,12 +36,14 @@ solana-stake-interface = { version = "5.1.1", features = ["bincode"] }
 solana-account = { version = "5.4.0", features = ["bincode"] }
 
 # The client for Lighthouse, the assertion program the `deadline` example uses to
-# give an authorization a deadline.
+# give a signed action a deadline.
 lighthouse-sdk = "3.0.0"
 
-# The versions the pinned Anza workspace builds against, so one `Address` and
-# one `v1::Message` type flow through the client crates and this package.
-solana-address = { version = "2.9.0", features = ["atomic", "copy", "decode"] }
+# The newest releases on the major versions the Anza crates build against, so
+# one `Address` and one `v1::Message` type flow through them and this package.
+# solana-message and solana-transaction 6 would bring a second `v1::Message`,
+# and so would the RPC crates from 4.5 on, so they stay on 4.4.
+solana-address = { version = "2.9.1", features = ["atomic", "copy", "decode"] }
 solana-bincode = "4.0.0"
 solana-commitment-config = "3.1.1"
 solana-hash = "4.7.0"
@@ -53,16 +53,16 @@ solana-keypair = "4.0.1"
 solana-message = { version = "5.1.0", features = ["wincode"] }
 solana-nonce = "3.4.0"
 solana-program-pack = "3.1.0"
-solana-rpc-client = "4.4.1"
-solana-rpc-client-api = "4.4.1"
-solana-rpc-client-nonce-utils = "4.4.1"
-solana-sdk-ids = "3.1.0"
+solana-rpc-client = "~4.4.2"
+solana-rpc-client-api = "~4.4.2"
+solana-rpc-client-nonce-utils = "~4.4.2"
+solana-sha256-hasher = "3.1.0"
 solana-signature = "3.6.0"
 solana-signer = "4.0.0"
 solana-system-interface = { version = "3.3.0", features = ["bincode"] }
 solana-transaction = { version = "5.1.0", features = ["wincode"] }
 solana-transaction-error = "4.1.0"
-solana-transaction-status-client-types = "4.4.1"
+solana-transaction-status-client-types = "~4.4.2"
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23.1"

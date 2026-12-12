@@ -1,32 +1,31 @@
 #!/usr/bin/env bash
-# Produces the programs the local validator loads: the three programmatic
-# signer programs, and Lighthouse.
+# Produces the programs the local validator loads: the Ed25519 Programmatic
+# Signer, and Lighthouse.
 #
-# The programs are not distributed as binaries, so this clones the commit the
-# Rust client crates were released at into .local/eps and runs `cargo
-# build-sbf` on each program, as the repo's own Makefile does. The result is
-# .local/programs/<name>.so, and validator.sh refuses to start without them.
+# The program is not distributed as a binary, so this clones the commit the
+# Rust interface crate was released at into .local/eps and runs `cargo
+# build-sbf` on it, as the repo's own Makefile does. The result is
+# .local/programs/<name>.so, and validator.sh refuses to start without it.
 #
-# Lighthouse is the assertion program the upstream docs name for giving an
-# authorization a deadline, which the `deadline` example uses. It is not
-# built: the pinned repo carries a dump of the immutable mainnet deployment as
+# Lighthouse is the assertion program the `deadline` example uses to give a
+# signed action a deadline. It is not built: the pinned repo carries a dump of the immutable mainnet deployment as
 # a test fixture, and this copies that file.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCAL="$ROOT/.local"
 PROGRAMS="$LOCAL/programs"
-REPO="https://github.com/solana-program/ed25519-programmatic-signer.git"
-COMMIT="${PSIGNER_COMMIT:?set PSIGNER_COMMIT to the pinned ed25519-programmatic-signer commit}"
+REPO="https://github.com/solana-program/programmatic-signer.git"
+COMMIT="${PSIGNER_COMMIT:?set PSIGNER_COMMIT to the pinned programmatic-signer commit}"
 
-# The names match the crates' [lib] names, which is what cargo build-sbf writes.
-NAMES=(spl_nonce_program spl_ed25519_signer_program spl_message_executor_program)
-DIRS=(nonce/program signer/program executor/program)
+# The name matches the crate's [lib] name, which is what cargo build-sbf writes.
+NAMES=(spl_ed25519_programmatic_signer_program)
+DIRS=(ed25519/program)
 
 # The pinned commit builds with Anza CLI 3.1, whose cargo build-sbf defaults to
 # platform-tools v1.52 and SBPF v0. The CLI this directory installs defaults to
-# newer platform-tools and SBPF v3, under which the Signer program fails to
-# link, so the build states the toolchain the pinned commit was written for.
+# newer platform-tools and SBPF v3, under which the program fails to link, so
+# the build states the toolchain the pinned commit was written for.
 BUILD_ARGS=(--tools-version v1.52 --arch v0)
 
 # The Lighthouse fixture in the pinned repo.

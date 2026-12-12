@@ -1,11 +1,8 @@
 /** Connecting with a funded key, checking the programs are deployed, and waiting out a blockhash. */
 
 import {
-    ED25519_SIGNER_PROGRAM_ADDRESS,
-    ed25519SignerProgram,
-    MESSAGE_EXECUTOR_PROGRAM_ADDRESS,
-    NONCE_PROGRAM_ADDRESS,
-    nonceProgram,
+    ED25519_PROGRAMMATIC_SIGNER_PROGRAM_ADDRESS,
+    ed25519ProgrammaticSignerProgram,
 } from '@solana-program/ed25519-programmatic-signer';
 import { systemProgram } from '@solana-program/system';
 import { tokenProgram } from '@solana-program/token';
@@ -29,6 +26,7 @@ import {
 } from '@solana/kit';
 import { solanaLocalRpc } from '@solana/kit-plugin-rpc';
 import { airdropSigner, generatedSigner } from '@solana/kit-plugin-signer';
+import { LIGHTHOUSE_PROGRAM_ADDRESS } from 'lighthouse-sdk';
 
 export const DEFAULT_RPC_URL = 'http://127.0.0.1:8899';
 export const DEFAULT_RPC_SUBSCRIPTIONS_URL = 'ws://127.0.0.1:8900';
@@ -57,21 +55,19 @@ export async function createFundedClient(amount: bigint) {
     )
         .use(systemProgram())
         .use(tokenProgram())
-        .use(nonceProgram())
-        .use(ed25519SignerProgram());
+        .use(ed25519ProgrammaticSignerProgram());
 }
 
 export type Client = Awaited<ReturnType<typeof createFundedClient>>;
 
-/** The three programs the examples call, with the names their crates use. */
+/** The programs the examples call: the programmatic signer, and Lighthouse for `deadline`. */
 export const PROGRAMS = [
-    ['SPL Nonce', NONCE_PROGRAM_ADDRESS],
-    ['SPL Ed25519 Signer', ED25519_SIGNER_PROGRAM_ADDRESS],
-    ['SPL Message Executor', MESSAGE_EXECUTOR_PROGRAM_ADDRESS],
+    ['Ed25519 Programmatic Signer', ED25519_PROGRAMMATIC_SIGNER_PROGRAM_ADDRESS],
+    ['Lighthouse', LIGHTHOUSE_PROGRAM_ADDRESS],
 ] as const;
 
 /**
- * Throws unless all three programs are deployed on the cluster behind `rpc`.
+ * Throws unless both programs are deployed on the cluster behind `rpc`.
  *
  * Checked up front so a validator started without them names itself, rather
  * than surfacing later as a `ProgramAccountNotFound` on the relay.
