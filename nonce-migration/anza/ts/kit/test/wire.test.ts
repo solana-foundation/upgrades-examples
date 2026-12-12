@@ -12,6 +12,10 @@ import {
     createNoopSigner,
     getAddressFromPublicKey,
     getBase64Decoder,
+    getCompiledTransactionMessageDecoder,
+    getCompiledTransactionMessageEncoder,
+    getTransactionConfigMask,
+    getTransactionConfigValues,
     type ReadonlyUint8Array,
     signBytes,
 } from '@solana/kit';
@@ -102,6 +106,22 @@ describe('against the Rust crates', () => {
             ]),
         );
         expect(signatures.map(({ accountIndex }) => accountIndex)).toEqual([1, 2]);
+    });
+
+    it('rejects an execution message that carries a transaction config', async () => {
+        const { authority, input, keyPair } = await fixture();
+        const config = { computeUnitLimit: 200_000 };
+        const decoded = getCompiledTransactionMessageDecoder().decode(executionMessage(input));
+        if (decoded.version !== 1) {
+            throw new Error('expected a v1 message');
+        }
+        const message = getCompiledTransactionMessageEncoder().encode({
+            ...decoded,
+            configMask: getTransactionConfigMask(config),
+            configValues: getTransactionConfigValues(config),
+        });
+        const signature = await signBytes(keyPair.privateKey, message);
+        expect(() => executeInput(message, new Map([[authority, signature]]))).toThrow('no transaction config');
     });
 
     it('builds the same cancellation message', async () => {

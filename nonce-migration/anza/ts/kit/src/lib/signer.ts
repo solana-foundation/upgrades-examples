@@ -199,6 +199,8 @@ function compileExecutionMessage({
  * matter. `relaySigners` are keys that sign the relay transaction itself and
  * whose signature `Execute` forwards to the action; they are passed as
  * signers so the client collects their signatures when it sends.
+ *
+ * Throws if `message` is not a v1 message or carries a transaction config.
  */
 export function executeInput(
     message: ReadonlyUint8Array,
@@ -208,6 +210,11 @@ export function executeInput(
     const decoded = getCompiledTransactionMessageDecoder().decode(message);
     if (decoded.version !== 1) {
         throw new Error('an execution message is a v1 message');
+    }
+    // `Execute` carries no transaction config, so the program rebuilds the
+    // message without one and a signature over a config would not verify.
+    if (decoded.configMask !== 0) {
+        throw new Error('an execution message has no transaction config');
     }
     const { header, staticAccounts } = decoded;
     const signerIndex = (address: Address) => {
