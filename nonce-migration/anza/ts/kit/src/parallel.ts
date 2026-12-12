@@ -15,10 +15,10 @@
 
 import { findProgrammaticSignerPda } from '@solana-program/ed25519-programmatic-signer';
 import { getTransferSolInstruction } from '@solana-program/system';
-import { createNoopSigner, generateKeyPairSigner, lamports, signBytes, singleInstructionPlan } from '@solana/kit';
+import { createNoopSigner, generateKeyPairSigner, lamports, signBytes } from '@solana/kit';
 
 import { assertProgramsDeployed, createFundedClient } from './lib/cluster';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount, nextNonce } from './lib/spl-nonce';
 
 /** What each of the three actions transfers. */
@@ -56,23 +56,27 @@ console.log('\n== signing on the cold side ==');
 const actions = [];
 for (const [index, nonceAccount] of nonceAccounts.entries()) {
     const amount = AMOUNTS[index]!;
-    const { nonce } = (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data;
-    const transfer = getTransferSolInstruction({ amount, destination: recipient, source: createNoopSigner(pda) });
-    const execution = executionMessage(pda, singleInstructionPlan(transfer), nonce);
-    const authorization = authorizationMessage(execution, nonceAccount, pda, [authority.address]);
-    const signature = await signBytes(authority.keyPair.privateKey, authorization);
-    const nextNonceValue = await nextNonce(nonceAccount, nonce, execution);
+    const { nonce } = (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data;
+    const message = executionMessage({
+        additionalSigners: [authority.address],
+        expectedNonce: nonce,
+        instructions: [getTransferSolInstruction({ amount, destination: recipient, source: createNoopSigner(pda) })],
+        nonceAccount,
+        nonceAuthority: pda,
+    });
+    const signature = await signBytes(authority.keyPair.privateKey, message);
+    const nextNonceValue = await nextNonce(nonceAccount, nonce, message);
     console.log(`  action: transfer ${amount} lamports, over ${nonceAccount}`);
-    actions.push({ authorization, nextNonceValue, signature });
+    actions.push({ message, nextNonceValue, signature });
 }
 
 // The hot side relays them in a different order from the one they were signed
 // in. Each one lands, because each uses its own nonce account.
 console.log('\n== relayed out of order ==');
 for (const index of RELAY_ORDER) {
-    const { authorization, signature } = actions[index]!;
-    const { context: relay } = await relayer.ed25519Signer.instructions
-        .submit({ message: authorization, signatures: [signature] })
+    const { message, signature } = actions[index]!;
+    const { context: relay } = await relayer.ed25519ProgrammaticSigner.instructions
+        .execute(executeInput(message, new Map([[authority.address, signature]])))
         .sendTransaction();
     console.log(`  transfer of ${AMOUNTS[index]} lamports landed: ${relay.signature}`);
 }
@@ -87,7 +91,7 @@ if (balance !== total) {
 // Each nonce account advanced once, to the value computed when its action was
 // signed.
 for (const [index, nonceAccount] of nonceAccounts.entries()) {
-    const { nonce: advanced } = (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data;
+    const { nonce: advanced } = (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data;
     console.log(`  ${nonceAccount} nonce: ${advanced}`);
     if (advanced !== actions[index]!.nextNonceValue) {
         throw new Error('the nonce did not advance to the value computed at signing time');

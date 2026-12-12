@@ -6,13 +6,13 @@
     "type": "module",
     "devDependencies": {
         "@solana-config/oxc": "^0.1.1",
-        "@types/node": "^24.0.0",
-        "oxfmt": "^0.75.0",
-        "oxlint": "^1.63.0",
-        "oxlint-tsgolint": "^7.0.2001",
-        "tsx": "^4.20.0",
-        "typescript": "^5.9.0",
-        "vitest": "^4.1.12"
+        "@types/node": "^24.19.5",
+        "oxfmt": "^0.82.0",
+        "oxlint": "^1.97.0",
+        "oxlint-tsgolint": "^7.0.2009",
+        "tsx": "^4.23.15",
+        "typescript": "^7.0.2",
+        "vitest": "^5.1.2"
     },
     "packageManager": "pnpm@10.29.2"
 }

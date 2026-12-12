@@ -24,19 +24,20 @@ use crate::DEFAULT_RPC_URL;
 /// The budget every transaction the examples send requests.
 ///
 /// Unset v1 limits are zero, not the legacy defaults, so each transaction
-/// states them. The largest is the two-approver token withdrawal: the Signer
-/// and Executor programs, two signatures, two promoted PDAs, and the action
-/// cost about 132,000 compute units, against about 90,000 for a token transfer
-/// with one approver and about 54,000 for a SOL transfer.
+/// states them. The largest relay, the follow-up in `migrate`, uses under
+/// 50,000 compute units.
 const TRANSACTION_CONFIG: v1::TransactionConfig = v1::TransactionConfig::empty()
     .with_compute_unit_limit(200_000)
     .with_loaded_accounts_data_size_limit(4 * 1024 * 1024);
 
-/// The three programs the examples call, with the names their crates use.
-pub const PROGRAMS: [(&str, Address); 3] = [
-    ("SPL Nonce", spl_nonce_interface::ID),
-    ("SPL Ed25519 Signer", spl_ed25519_signer_client::ID),
-    ("SPL Message Executor", spl_message_executor_interface::ID),
+/// The programs the examples call: the programmatic signer, and Lighthouse,
+/// which `deadline` uses.
+pub const PROGRAMS: [(&str, Address); 2] = [
+    (
+        "Ed25519 Programmatic Signer",
+        spl_ed25519_programmatic_signer_interface::ID,
+    ),
+    ("Lighthouse", lighthouse_sdk::ID),
 ];
 
 /// Connects to the endpoint named by `PSIGNER_RPC_URL`, or a local validator,
@@ -46,7 +47,8 @@ pub fn client() -> RpcClient {
     RpcClient::new_with_commitment(rpc_url, CommitmentConfig::confirmed())
 }
 
-/// Throws unless all three programs are deployed on the cluster behind `client`.
+/// Fails unless every program in [`PROGRAMS`] is deployed on the cluster
+/// behind `client`.
 ///
 /// Checked up front so a validator started without them names itself, rather
 /// than surfacing later as a `ProgramAccountNotFound` on the relay.
@@ -83,7 +85,7 @@ pub fn funded_keypair(client: &RpcClient, lamports: u64) -> Result<Keypair> {
 
 /// Sends `instructions` in one v1 transaction paid by `payer`, signed by
 /// `signers`, and waits for it to confirm. Setup steps and the relay both go
-/// through here: the relay is one `Submit` instruction from a hot key.
+/// through here: the relay is one `Execute` instruction from a hot key.
 pub fn send_transaction(
     client: &RpcClient,
     payer: &Keypair,
@@ -99,6 +101,20 @@ pub fn send_transaction(
     .context("failed to compile the transaction")?;
     let transaction = VersionedTransaction::try_new(VersionedMessage::V1(message), signers)?;
     Ok(client.send_and_confirm_transaction(&transaction)?)
+}
+
+/// The wire size of the transaction [`send_transaction`] sends for
+/// `instructions` paid by `payer`: the v1 message, then one signature per
+/// required signer, with no count in front.
+pub fn transaction_size(payer: &Address, instructions: &[Instruction]) -> Result<usize> {
+    let message = v1::Message::try_compile_with_config(
+        payer,
+        instructions,
+        Hash::default(),
+        TRANSACTION_CONFIG,
+    )
+    .context("failed to compile the transaction")?;
+    Ok(message.size() + usize::from(message.header.num_required_signatures) * 64)
 }
 
 /// Sends `instructions` like [`send_transaction`], but tells the RPC node not

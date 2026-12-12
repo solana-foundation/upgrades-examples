@@ -6,34 +6,33 @@
  * getting something else to use its nonce value first.
  *
  * Here the cold key signs a transfer. In the same session it also signs a
- * cancellation: a second authorization for the same nonce value, with no
- * instructions inside. The cancellation is relayed first. It does nothing
- * except advance the nonce. When the transfer is relayed afterwards it is
- * rejected, and no funds move.
+ * cancellation: a second execution message for the same nonce value, with no
+ * action and a random salt. The cancellation is relayed first. It does
+ * nothing except advance the nonce. When the transfer is relayed afterwards
+ * it is rejected, and no funds move.
  *
  * Run with `just ts-cancel`.
  */
 
 import {
+    ED25519_PROGRAMMATIC_SIGNER_ERROR__NONCE_MISMATCH,
     findProgrammaticSignerPda,
-    MESSAGE_EXECUTOR_ERROR__NONCE_MISMATCH,
+    isEd25519ProgrammaticSignerError,
 } from '@solana-program/ed25519-programmatic-signer';
 import { getTransferSolInstruction } from '@solana-program/system';
 import {
     createNoopSigner,
     generateKeyPairSigner,
+    getTransactionSize,
     isSolanaError,
     lamports,
-    sequentialInstructionPlan,
     signBytes,
-    singleInstructionPlan,
     SOLANA_ERROR__FAILED_TO_SEND_TRANSACTION,
-    SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM,
     unwrapSimulationError,
 } from '@solana/kit';
 
 import { assertProgramsDeployed, createFundedClient } from './lib/cluster';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { cancellationMessage, executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount, nextNonce } from './lib/spl-nonce';
 
 const AMOUNT = 10_000_000n;
@@ -47,7 +46,7 @@ await relayer.system.instructions
     .transferSol({ amount: lamports(1_000_000_000n), destination: pda, source: relayer.payer })
     .sendTransaction();
 const nonceAccount = await createNonceAccount(relayer, pda);
-const fetchNonce = async () => (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data.nonce;
+const fetchNonce = async () => (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data.nonce;
 const nonce = await fetchNonce();
 
 console.log('== setup ==');
@@ -56,52 +55,62 @@ console.log(`  pda:           ${pda} (holds the funds)`);
 console.log(`  nonce account: ${nonceAccount}`);
 console.log(`  nonce:         ${nonce}`);
 
-// The cold key signs two authorizations in one session. Both use the same
-// nonce value. Only one of them can ever land: whichever lands first advances
-// the nonce, and the other then names a value that is gone.
+// The cold key signs two execution messages in one session. Both use the
+// same nonce value. Only one of them can ever land: whichever lands first
+// advances the nonce, and the other then names a value that is gone.
 console.log('\n== signing on the cold side ==');
+const sameNonce = { additionalSigners: [authority.address], expectedNonce: nonce, nonceAccount, nonceAuthority: pda };
 // The action is an ordinary transfer out of the PDA.
-const transfer = getTransferSolInstruction({ amount: AMOUNT, destination: recipient, source: createNoopSigner(pda) });
-const action = authorizationMessage(executionMessage(pda, singleInstructionPlan(transfer), nonce), nonceAccount, pda, [
-    authority.address,
-]);
+const action = executionMessage({
+    ...sameNonce,
+    instructions: [
+        getTransferSolInstruction({ amount: AMOUNT, destination: recipient, source: createNoopSigner(pda) }),
+    ],
+});
 const actionSignature = await signBytes(authority.keyPair.privateKey, action);
-// The cancellation. It is built the same way as the action, but its execution
-// message has no instructions. The Executor still advances the nonce when it
-// runs it, and that is all it does.
-const emptyExecution = executionMessage(pda, sequentialInstructionPlan([]), nonce);
-const cancellation = authorizationMessage(emptyExecution, nonceAccount, pda, [authority.address]);
+// The cancellation: no action, and 32 random bytes as an extra read-only
+// account. Relaying it only advances the nonce. The salt means the value it
+// advances to cannot be worked out before the cancellation is signed.
+const cancellation = cancellationMessage(sameNonce, crypto.getRandomValues(new Uint8Array(32)));
 const cancellationSignature = await signBytes(authority.keyPair.privateKey, cancellation);
-const nextNonceValue = await nextNonce(nonceAccount, nonce, emptyExecution);
-console.log(`  action:       transfer ${AMOUNT} lamports from the PDA`);
-console.log('  cancellation: no instructions; only advances the nonce');
+const nextNonceValue = await nextNonce(nonceAccount, nonce, cancellation);
+console.log(`  action:       transfer ${AMOUNT} lamports from the PDA, ${action.length} bytes`);
+console.log(`  cancellation: no action, only advances the nonce, ${cancellation.length} bytes`);
 console.log(`  nonce after the cancellation: ${nextNonceValue}`);
 
 // From here on the cold key is not needed. The online side now holds both
-// signed authorizations, the action and the cancellation. Suppose it
-// decides the transfer should not go ahead. It relays the cancellation,
-// which needs no new signature.
+// signed messages, the action and the cancellation. Suppose it decides the
+// transfer should not go ahead. It relays the cancellation, which needs no
+// new signature.
 console.log('\n== relayed the cancellation ==');
-const { context: relay } = await relayer.ed25519Signer.instructions
-    .submit({ message: cancellation, signatures: [cancellationSignature] })
-    .sendTransaction();
-console.log(`  landed:      ${relay.signature}`);
+const { context: relay } = await relayer.sendTransaction(
+    relayer.ed25519ProgrammaticSigner.instructions.execute(
+        executeInput(cancellation, new Map([[authority.address, cancellationSignature]])),
+    ),
+);
+console.log(`  relay transaction: ${getTransactionSize(relay.transaction)} bytes`);
+console.log(`  landed:            ${relay.signature}`);
+const fetched = await relayer.rpc
+    .getTransaction(relay.signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 })
+    .send();
+console.log(`  compute units:     ${fetched?.meta?.computeUnitsConsumed}`);
 const advanced = await fetchNonce();
-console.log(`  nonce after: ${advanced}`);
-console.log(`  expected:    ${nextNonceValue}`);
+console.log(`  nonce after:       ${advanced}`);
+console.log(`  expected:          ${nextNonceValue}`);
 if (advanced !== nextNonceValue) {
     throw new Error('the nonce did not advance to the value computed at signing time');
 }
 
-// Now relay the action. It is still a valid signed transaction. But it names
-// the old nonce value, and the nonce account now holds a different one, so the
-// Executor rejects it. The RPC node sees this when it simulates the
+// Now relay the action. Its signature is still valid. But it names the old
+// nonce value, and the nonce account now holds a different one, so the
+// program rejects it. The RPC node sees this when it simulates the
 // transaction, and does not send it.
 console.log('\n== relayed the action afterwards ==');
+const execute = relayer.ed25519ProgrammaticSigner.instructions.execute(
+    executeInput(action, new Map([[authority.address, actionSignature]])),
+);
 try {
-    await relayer.ed25519Signer.instructions
-        .submit({ message: action, signatures: [actionSignature] })
-        .sendTransaction();
+    await execute.sendTransaction();
     throw new Error('expected the relay to be rejected, but it landed');
 } catch (error) {
     // The client simulates before sending, so the rejection arrives wrapped
@@ -110,12 +119,15 @@ try {
         ? unwrapSimulationError(error.cause)
         : error;
     if (
-        !isSolanaError(cause, SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM) ||
-        cause.context.code !== MESSAGE_EXECUTOR_ERROR__NONCE_MISMATCH
+        !isEd25519ProgrammaticSignerError(
+            cause,
+            { instructions: [execute] },
+            ED25519_PROGRAMMATIC_SIGNER_ERROR__NONCE_MISMATCH,
+        )
     ) {
-        throw new Error("expected the Executor's NonceMismatch", { cause: error });
+        throw new Error('expected NonceMismatch', { cause: error });
     }
-    console.log(`  rejected: ${cause.message} (the Executor's NonceMismatch)`);
+    console.log(`  rejected: ${cause.message} (NonceMismatch)`);
 }
 const { value: balance } = await relayer.rpc.getBalance(recipient, { commitment: 'confirmed' }).send();
 console.log(`  recipient balance: ${balance} lamports`);

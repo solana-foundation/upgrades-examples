@@ -11,17 +11,19 @@
  *
  * The migration is "checked": the old owner and the new owner both have to
  * sign it. The old owner is the cold key. The new owner is the PDA, and the
- * cold key approves on its behalf with an authorization inside the same
- * transaction. So if the PDA could not act, the migration would fail and
- * nothing would move. This is how the upstream docs say to migrate.
+ * cold key approves on its behalf by signing an execution message carried
+ * by an `Execute` instruction in the same transaction. So if the PDA could
+ * not act, the migration would fail and nothing would move. This is how the
+ * upstream docs say to migrate.
  *
- * After: the cold key signs one authorization, and the PDA spends SOL, sends
- * tokens, mints, freezes an account, and withdraws from the locked stake.
+ * After: the cold key signs one execution message, and the PDA spends SOL,
+ * sends tokens, mints, freezes an account, and withdraws from the locked
+ * stake.
  *
  * Run with `just ts-migrate`.
  */
 
-import { findProgrammaticSignerPda, getSubmitInstruction } from '@solana-program/ed25519-programmatic-signer';
+import { findProgrammaticSignerPda, getExecuteInstruction } from '@solana-program/ed25519-programmatic-signer';
 import {
     fetchStakeStateAccount,
     getAuthorizeCheckedInstruction,
@@ -40,7 +42,6 @@ import {
     getMintToCheckedInstruction,
     getSetAuthorityInstruction,
     getTransferCheckedInstruction,
-    getTransferToATAInstructionPlanAsync,
 } from '@solana-program/token';
 import {
     type Address,
@@ -51,12 +52,12 @@ import {
     downgradeRoleToNonSigner,
     generateKeyPairSigner,
     getSignatureFromTransaction,
+    getTransactionSize,
     isSolanaError,
     lamports,
     type Nonce,
     pipe,
     sendAndConfirmDurableNonceTransactionFactory,
-    sequentialInstructionPlan,
     setTransactionMessageConfig,
     setTransactionMessageFeePayerSigner,
     setTransactionMessageLifetimeUsingDurableNonce,
@@ -66,12 +67,11 @@ import {
     SOLANA_ERROR__INSTRUCTION_ERROR__MISSING_REQUIRED_SIGNATURE,
     unwrapSimulationError,
     unwrapOption,
-    upgradeRoleToSigner,
 } from '@solana/kit';
 
 import { assertProgramsDeployed, createFundedClient } from './lib/cluster';
 import { createDurableNonceAccount } from './lib/durable-nonce';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount, nextNonce } from './lib/spl-nonce';
 import { associatedTokenAddress, DECIMALS, uiAmount } from './lib/token';
 
@@ -100,7 +100,8 @@ const recipient = (await generateKeyPairSigner()).address;
 const fetchSol = async (address: Address) =>
     (await relayer.rpc.getBalance(address, { commitment: 'confirmed' }).send()).value;
 const fetchTokens = async (account: Address) => (await relayer.token.accounts.token.fetch(account)).data.amount;
-const fetchNonce = async (account: Address) => (await relayer.nonce.accounts.nonce.fetch(account)).data.nonce;
+const fetchNonce = async (account: Address) =>
+    (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(account)).data.nonce;
 const computeUnits = async (signature: Parameters<typeof relayer.rpc.getTransaction>[0]) =>
     (
         await relayer.rpc
@@ -158,9 +159,9 @@ console.log(`  stake account: ${stake} (staker, withdrawer, lockup custodian)`);
 // The first is a System nonce account, the kind the cold key already uses for
 // durable nonce transactions. The migration transaction uses it.
 //
-// The second is an SPL nonce account that belongs to the PDA. The
-// authorization inside the migration uses it. Everything the PDA does
-// afterwards uses it too.
+// The second is a programmatic signer nonce account whose authority is the
+// PDA. The execution message inside the migration uses it. Everything the PDA
+// does afterwards uses it too.
 const durableNonceAccount = await createDurableNonceAccount(coldClient);
 const nonceAccount = await createNonceAccount(relayer, pda);
 console.log(`  pda:           ${pda} (the new owner; holds nothing yet)`);
@@ -258,27 +259,25 @@ if ((await fetchTokens(coldTokens)) !== COLD_TOKENS) {
 
 // Now the real migration. The cold key signs twice, both offline.
 //
-// First, as the new owner. It signs an authorization for the execution
-// message, which is what lets the PDA sign the instructions that need the new
-// authority.
-const migration = executionMessage(pda, sequentialInstructionPlan(handover), await fetchNonce(nonceAccount));
-const migrationAuthorization = authorizationMessage(migration, nonceAccount, pda, [cold.address]);
-const submit = getSubmitInstruction({
-    message: migrationAuthorization,
-    signatures: [await signBytes(cold.keyPair.privateKey, migrationAuthorization)],
+// First, as the new owner. It signs the execution message, which is what lets
+// the PDA sign the instructions that need the new authority.
+const migration = executionMessage({
+    additionalSigners: [cold.address],
+    expectedNonce: await fetchNonce(nonceAccount),
+    instructions: handover,
+    nonceAccount,
+    nonceAuthority: pda,
 });
-// The instructions inside also need the cold key to sign, as the old owner. It
-// does that by signing the transaction below. For that signature to reach the
-// instructions inside, the cold key has to be marked as a signer of the Submit
-// instruction.
-const forwardingSubmit = {
-    ...submit,
-    accounts: submit.accounts.map(account =>
-        account.address === cold.address ? { ...account, role: upgradeRoleToSigner(account.role) } : account,
-    ),
-};
+// The instructions also need the cold key to sign as the old owner. It does
+// that by signing the transaction below, and `Execute` names it as a relay
+// signer: a key that signs the outer transaction and whose signature is
+// forwarded to the instructions inside. Passing the cold key's signer, not
+// just its address, is what makes the client collect that signature.
+const execute = getExecuteInstruction(
+    executeInput(migration, new Map([[cold.address, await signBytes(cold.keyPair.privateKey, migration)]]), [cold]),
+);
 // Second, as the old owner. It signs a durable nonce transaction that carries
-// the Submit instruction. This is the old flow, used one last time.
+// the Execute instruction. This is the old flow, used one last time.
 // `AdvanceNonceAccount` comes first, the nonce goes where the blockhash would
 // be, and the cold key pays the fee.
 const durableNonce = (await coldClient.system.accounts.nonce.fetch(durableNonceAccount)).data.blockhash;
@@ -295,16 +294,18 @@ const transaction = await signTransactionMessageWithSigners(
                 },
                 m,
             ),
-        m => appendTransactionMessageInstruction(forwardingSubmit, m),
+        m => appendTransactionMessageInstruction(execute, m),
         // The budget of the migration transaction. It runs eight instructions
-        // in four programs under the Signer and the Executor.
+        // in four programs under the programmatic signer.
         m =>
             setTransactionMessageConfig({ computeUnitLimit: 400_000, loadedAccountsDataSizeLimit: 8 * 1024 * 1024 }, m),
     ),
 );
 assertIsTransactionWithDurableNonceLifetime(transaction);
-console.log(`  execution message: ${handover.length} instructions, ${migration.length} bytes`);
+console.log(`  execution message: ${handover.length} instructions after ConsumeNonce, ${migration.length} bytes`);
+console.log(`  relay signers:     ${JSON.stringify([cold.address])} (the cold key, forwarded to the handover)`);
 console.log(`  signed by:         ${JSON.stringify(Object.keys(transaction.signatures))} (the cold key)`);
+console.log(`  transaction:       ${getTransactionSize(transaction)} bytes`);
 
 // Send the migration transaction. The cold key has already signed it and
 // pays its fee, so no other signature is needed. Anyone can send it.
@@ -344,53 +345,61 @@ if (lockup.unixTimestamp !== LOCKED_UNTIL || lockup.epoch !== 0n) {
     throw new Error('expected the lockup to be unchanged');
 }
 
-// From here on the cold key signs authorizations, never transactions. This
-// one uses each thing that was migrated, to show the PDA really controls it.
-console.log('\n== using it: one authorization, relayed by a hot key ==');
+// From here on the cold key signs execution messages, never transactions.
+// This one uses each thing that was migrated, to show the PDA really controls
+// it.
+console.log('\n== using it: one execution message, relayed by a hot key ==');
 const recipientTokens = await associatedTokenAddress(recipient, mint);
-const actions = sequentialInstructionPlan([
-    // Spend SOL.
-    getTransferSolInstruction({ amount: SENT_SOL, destination: recipient, source: pdaSigner }),
-    // Send tokens, creating the recipient's token account.
-    await getTransferToATAInstructionPlanAsync({
-        amount: SENT_TOKENS,
-        authority: pdaSigner,
-        decimals: DECIMALS,
-        mint,
-        payer: pdaSigner,
-        recipient,
-    }),
-    // Mint new tokens, as the mint authority.
-    getMintToCheckedInstruction({
-        amount: MINTED_TOKENS,
-        decimals: DECIMALS,
-        mint,
-        mintAuthority: pdaSigner,
-        token: pdaTokens,
-    }),
-    // Freeze the recipient's token account, as the freeze authority.
-    getFreezeAccountInstruction({ account: recipientTokens, mint, owner: pdaSigner }),
-    // Withdraw from the stake account, as the withdrawer. The lockup is still
-    // in force, so the custodian has to sign too. The PDA is now the custodian
-    // as well.
-    getWithdrawInstruction({
-        args: WITHDRAWN_STAKE,
-        lockupAuthority: pdaSigner,
-        recipient,
-        stake,
-        withdrawAuthority: pdaSigner,
-    }),
-]);
 const nonce = await fetchNonce(nonceAccount);
-const execution = executionMessage(pda, actions, nonce);
-const authorization = authorizationMessage(execution, nonceAccount, pda, [cold.address]);
-const signature = await signBytes(cold.keyPair.privateKey, authorization);
-const nextNonceValue = await nextNonce(nonceAccount, nonce, execution);
-const { context: relay } = await relayer.ed25519Signer.instructions
-    .submit({ message: authorization, signatures: [signature] })
-    .sendTransaction();
-console.log(`  landed:        ${relay.signature}`);
-console.log(`  compute units: ${await computeUnits(relay.signature)}`);
+const message = executionMessage({
+    additionalSigners: [cold.address],
+    expectedNonce: nonce,
+    instructions: [
+        // Spend SOL.
+        getTransferSolInstruction({ amount: SENT_SOL, destination: recipient, source: pdaSigner }),
+        // Send tokens, creating the recipient's token account.
+        await getCreateAssociatedTokenIdempotentInstructionAsync({ mint, owner: recipient, payer: pdaSigner }),
+        getTransferCheckedInstruction({
+            amount: SENT_TOKENS,
+            authority: pdaSigner,
+            decimals: DECIMALS,
+            destination: recipientTokens,
+            mint,
+            source: pdaTokens,
+        }),
+        // Mint new tokens, as the mint authority.
+        getMintToCheckedInstruction({
+            amount: MINTED_TOKENS,
+            decimals: DECIMALS,
+            mint,
+            mintAuthority: pdaSigner,
+            token: pdaTokens,
+        }),
+        // Freeze the recipient's token account, as the freeze authority.
+        getFreezeAccountInstruction({ account: recipientTokens, mint, owner: pdaSigner }),
+        // Withdraw from the stake account, as the withdrawer. The lockup is
+        // still in force, so the custodian has to sign too. The PDA is now
+        // the custodian as well.
+        getWithdrawInstruction({
+            args: WITHDRAWN_STAKE,
+            lockupAuthority: pdaSigner,
+            recipient,
+            stake,
+            withdrawAuthority: pdaSigner,
+        }),
+    ],
+    nonceAccount,
+    nonceAuthority: pda,
+});
+const signature = await signBytes(cold.keyPair.privateKey, message);
+const nextNonceValue = await nextNonce(nonceAccount, nonce, message);
+const { context: relay } = await relayer.sendTransaction(
+    relayer.ed25519ProgrammaticSigner.instructions.execute(executeInput(message, new Map([[cold.address, signature]]))),
+);
+console.log(`  execution message: ${message.length} bytes`);
+console.log(`  relay transaction: ${getTransactionSize(relay.transaction)} bytes`);
+console.log(`  landed:            ${relay.signature}`);
+console.log(`  compute units:     ${await computeUnits(relay.signature)}`);
 
 console.log('\n== read back ==');
 const received = await fetchSol(recipient);
