@@ -131,10 +131,16 @@ fn prepare(
 /// cold key.
 fn review_and_sign(authority: &Keypair, execution_bytes: &[u8]) -> Result<Signature> {
     let VersionedMessage::V1(execution) =
-        wincode::deserialize(execution_bytes).context("not a message")?
+        wincode::deserialize_exact(execution_bytes).context("not a message")?
     else {
         bail!("the execution message must be v1");
     };
+    execution.validate()?;
+    // `Execute` carries no transaction config, so the program rebuilds the
+    // message without one. A config here would be signed but never applied.
+    if execution.config != v1::TransactionConfig::default() {
+        bail!("an execution message has no transaction config");
+    }
     let signers = &execution.account_keys[..usize::from(execution.header.num_required_signatures)];
     println!("  signers:       {signers:?}");
 

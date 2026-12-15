@@ -32,6 +32,7 @@ import {
 import {
     assertIsInstructionWithAccounts,
     assertIsInstructionWithData,
+    createDecoderThatConsumesEntireByteArray,
     createNoopSigner,
     decompileTransactionMessage,
     generateKeyPairSigner,
@@ -69,9 +70,14 @@ function withAccountsAndData(instruction: Instruction | undefined) {
  * bytes with the cold key.
  */
 async function reviewAndSign(authority: KeyPairSigner, message: ReadonlyUint8Array) {
-    const compiled = getCompiledTransactionMessageDecoder().decode(message);
+    const compiled = createDecoderThatConsumesEntireByteArray(getCompiledTransactionMessageDecoder()).decode(message);
     if (compiled.version !== 1) {
         throw new Error('the execution message must be v1');
+    }
+    // `Execute` carries no transaction config, so the program rebuilds the
+    // message without one. A config here would be signed but never applied.
+    if (compiled.configMask !== 0) {
+        throw new Error('an execution message has no transaction config');
     }
     const signers = compiled.staticAccounts.slice(0, compiled.header.numSignerAccounts);
     console.log(`  signers:       ${JSON.stringify(signers)}`);
