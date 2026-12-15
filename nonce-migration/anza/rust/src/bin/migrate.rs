@@ -10,21 +10,22 @@
 //!
 //! The migration is "checked": the old owner and the new owner both have to
 //! sign it. The old owner is the cold key. The new owner is the PDA, and the
-//! cold key approves on its behalf with an authorization inside the same
-//! transaction. So if the PDA could not act, the migration would fail and
+//! cold key approves on its behalf with a signed execution message inside the
+//! same transaction. So if the PDA could not act, the migration would fail and
 //! nothing would move. This is how the upstream docs say to migrate.
 //!
-//! After: the cold key signs one authorization, and the PDA spends SOL, sends
-//! tokens, mints, freezes an account, and withdraws from the locked stake.
+//! After: the cold key signs one execution message, and the PDA spends SOL,
+//! sends tokens, mints, freezes an account, and withdraws from the locked
+//! stake.
 //!
 //! Run with `just migrate`.
 
 use anyhow::{bail, Context, Result};
 use psigner::cluster::{
     assert_programs_deployed, client, compute_units, funded_keypair, send_transaction,
+    transaction_size,
 };
 use psigner::durable_nonce::{create_durable_nonce_account, fetch_durable_nonce};
-use psigner::signer::execution_message;
 use psigner::spl_nonce::{create_nonce_account, fetch_nonce, next_nonce};
 use psigner::token::{
     create_mint, fetch_balance, mint_to_ata, transfer_to_ata, ui_amount, DECIMALS,
@@ -42,9 +43,13 @@ use solana_transaction::versioned::VersionedTransaction;
 use solana_transaction_error::TransactionError;
 use spl_associated_token_account_interface::address::get_associated_token_address;
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
-use spl_ed25519_signer_client::signing::sign_and_submit;
-use spl_ed25519_signer_client::ProgrammaticSigner;
-use spl_message_executor_client::instruction::execute;
+use spl_ed25519_programmatic_signer_interface::signing::{
+    sign_and_execute, sign_execution_message,
+};
+use spl_ed25519_programmatic_signer_interface::ID as PROGRAM;
+use spl_programmatic_signer_core::instruction::execute;
+use spl_programmatic_signer_core::message::execution_message;
+use spl_programmatic_signer_core::pda::ProgrammaticSigner;
 use spl_token_interface::instruction::{
     freeze_account, mint_to_checked, set_authority, transfer_checked, AuthorityType,
 };
@@ -66,7 +71,7 @@ const WITHDRAWN_STAKE: u64 = 500_000_000;
 const LOCKED_UNTIL: i64 = 4_102_444_800;
 
 /// The budget of the migration transaction. It runs eight instructions in
-/// four programs under the Signer and the Executor.
+/// four programs under the programmatic signer.
 const MIGRATION_CONFIG: v1::TransactionConfig = v1::TransactionConfig::empty()
     .with_compute_unit_limit(400_000)
     .with_loaded_accounts_data_size_limit(8 * 1024 * 1024);
@@ -81,7 +86,7 @@ fn main() -> Result<()> {
     // The starting point: a cold key that controls everything directly.
     println!("== before: the cold key controls everything ==");
     let cold = funded_keypair(&client, COLD_SOL)?;
-    let pda = ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &cold.pubkey());
+    let pda = ProgrammaticSigner::derive_address(&PROGRAM, &cold.pubkey());
 
     // A mint whose mint authority and freeze authority are both the cold key,
     // and 1,000 of its tokens in the cold key's token account.
@@ -134,7 +139,7 @@ fn main() -> Result<()> {
     // for durable nonce transactions. The migration transaction uses it.
     //
     // The second is an SPL nonce account that belongs to the PDA. The
-    // authorization inside the migration uses it. Everything the PDA does
+    // execution message inside the migration uses it. Everything the PDA does
     // afterwards uses it too.
     let durable_nonce_account = create_durable_nonce_account(&client, &cold)?;
     let nonce_account = create_nonce_account(&client, &relayer, &pda)?;
@@ -244,23 +249,28 @@ fn main() -> Result<()> {
 
     // Now the real migration. The cold key signs twice, both offline.
     //
-    // First, as the new owner. It signs an authorization for the execution
-    // message, which is what lets the PDA sign the instructions that need the
-    // new authority.
+    // First, as the new owner. It signs the execution message, which is what
+    // lets the PDA sign the instructions that need the new authority.
     let nonce = fetch_nonce(&client, &nonce_account)?.nonce;
-    let migration = execution_message(&pda, &handover, nonce)?;
-    let mut submit = sign_and_submit(&execute(&nonce_account, &pda, &migration), &[&cold])?;
+    let migration = execution_message(
+        &PROGRAM,
+        &nonce_account,
+        &pda,
+        nonce,
+        &handover,
+        &[cold.pubkey()],
+    )?;
+    let signatures = sign_execution_message(&migration, &[&cold])?;
     // The instructions inside also need the cold key to sign, as the old
     // owner. It does that by signing the transaction below. For that signature
-    // to reach the instructions inside, the cold key has to be marked as a
-    // signer of the Submit instruction.
-    for account in &mut submit.accounts {
-        if account.pubkey == cold.pubkey() {
-            account.is_signer = true;
-        }
-    }
+    // to reach the instructions inside, the cold key is named a relay signer
+    // of Execute: its account is marked as a signer, and the program lets it
+    // sign the CPIs. It keeps its message signature too, because that is what
+    // promotes the PDA.
+    let cold_index = signatures[0].account_index;
+    let relay = execute(&PROGRAM, signatures, vec![cold_index], &migration);
     // Second, as the old owner. It signs a durable nonce transaction that
-    // carries the Submit instruction. This is the old flow, used one last
+    // carries the Execute instruction. This is the old flow, used one last
     // time. `AdvanceNonceAccount` comes first, the nonce goes where the
     // blockhash would be, and the cold key pays the fee.
     let durable_nonce = fetch_durable_nonce(&client, &durable_nonce_account)?;
@@ -268,18 +278,21 @@ fn main() -> Result<()> {
         &cold.pubkey(),
         &[
             system_instruction::advance_nonce_account(&durable_nonce_account, &cold.pubkey()),
-            submit,
+            relay,
         ],
         durable_nonce,
         MIGRATION_CONFIG,
     )
     .context("failed to compile the migration transaction")?;
+    let transaction_bytes =
+        message.size() + usize::from(message.header.num_required_signatures) * 64;
     let transaction = VersionedTransaction::try_new(VersionedMessage::V1(message), &[&cold])?;
     println!(
-        "  execution message: {} instructions, {} bytes",
+        "  execution message: {} instructions after ConsumeNonce, {} bytes",
         handover.len(),
         migration.serialize().len()
     );
+    println!("  transaction:       {transaction_bytes} bytes");
     println!("  signed by:         {} (the cold key)", cold.pubkey());
 
     // Send the migration transaction. The cold key has already signed it and
@@ -326,10 +339,10 @@ fn main() -> Result<()> {
         bail!("expected the PDA to be the staker, withdrawer, and custodian");
     }
 
-    // From here on the cold key signs authorizations, never transactions.
+    // From here on the cold key signs execution messages, never transactions.
     // This one uses each thing that was migrated, to show the PDA really
     // controls it.
-    println!("\n== using it: one authorization, relayed by a hot key ==");
+    println!("\n== using it: one execution message, relayed by a hot key ==");
     let recipient_tokens = get_associated_token_address(&recipient, &mint);
     let [create_recipient_tokens, send_tokens] =
         transfer_to_ata(&mint, &pda, &recipient, SENT_TOKENS)?;
@@ -357,10 +370,26 @@ fn main() -> Result<()> {
         stake_instruction::withdraw(&stake, &pda, &recipient, WITHDRAWN_STAKE, Some(&pda)),
     ];
     let nonce = fetch_nonce(&client, &nonce_account)?.nonce;
-    let execution = execution_message(&pda, &actions, nonce)?;
-    let submit = sign_and_submit(&execute(&nonce_account, &pda, &execution), &[&cold])?;
+    let execution = execution_message(
+        &PROGRAM,
+        &nonce_account,
+        &pda,
+        nonce,
+        &actions,
+        &[cold.pubkey()],
+    )?;
+    let relay = [sign_and_execute(&execution, &[&cold])?];
     let next_nonce_value = next_nonce(&nonce_account, &execution);
-    let landed = send_transaction(&client, &relayer, &[submit], &[&relayer])?;
+    println!(
+        "  execution message: {} instructions after ConsumeNonce, {} bytes",
+        actions.len(),
+        execution.serialize().len()
+    );
+    println!(
+        "  relay transaction: {} bytes",
+        transaction_size(&relayer.pubkey(), &relay)?
+    );
+    let landed = send_transaction(&client, &relayer, &relay, &[&relayer])?;
     println!("  landed:        {landed}");
     if let Some(units) = compute_units(&client, &landed)? {
         println!("  compute units: {units}");

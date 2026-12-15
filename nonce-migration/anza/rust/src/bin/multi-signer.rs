@@ -3,7 +3,7 @@
 //!
 //! Each cold key has its own PDA. The tokens belong to a Token program
 //! multisig whose two signers are those PDAs, so neither approver can move
-//! them alone. Both keys sign the same authorization message; relaying with one
+//! them alone. Both keys sign the same execution message; relaying with one
 //! signature is rejected, and relaying with both lands.
 //!
 //! Run with `just multi-signer`.
@@ -11,14 +11,12 @@
 use anyhow::{bail, Context, Result};
 use psigner::cluster::{
     assert_programs_deployed, client, compute_units, funded_keypair, send_transaction,
+    transaction_size,
 };
-use psigner::signer::execution_message;
 use psigner::spl_nonce::{create_nonce_account, fetch_nonce, next_nonce};
 use psigner::token::{create_mint, fetch_balance, mint_to_ata, ui_amount, DECIMALS};
-use solana_address::Address;
 use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
-use solana_message::{v1, VersionedMessage};
 use solana_program_pack::Pack;
 use solana_rpc_client_api::client_error::Error as ClientError;
 use solana_signature::Signature;
@@ -27,11 +25,11 @@ use solana_system_interface::instruction as system_instruction;
 use solana_transaction_error::TransactionError;
 use spl_associated_token_account_interface::address::get_associated_token_address;
 use spl_associated_token_account_interface::instruction::create_associated_token_account_idempotent;
-use spl_ed25519_signer_client::instruction::submit;
-use spl_ed25519_signer_client::message::authorization_message;
-use spl_ed25519_signer_client::ProgrammaticSigner;
-use spl_ed25519_signer_interface::error::Error as SignerError;
-use spl_message_executor_client::instruction::execute;
+use spl_ed25519_programmatic_signer_interface::signing::sign_execution_message;
+use spl_ed25519_programmatic_signer_interface::ID as PROGRAM;
+use spl_programmatic_signer_core::instruction::execute;
+use spl_programmatic_signer_core::message::execution_message;
+use spl_programmatic_signer_core::pda::ProgrammaticSigner;
 use spl_token_interface::instruction::{initialize_multisig2, transfer_checked};
 use spl_token_interface::state::Multisig;
 use spl_token_interface::ID as TOKEN_PROGRAM;
@@ -48,10 +46,8 @@ fn main() -> Result<()> {
     let relayer = funded_keypair(&client, 5_000_000_000)?;
     let first = Keypair::new();
     let second = Keypair::new();
-    let first_pda =
-        ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &first.pubkey());
-    let second_pda =
-        ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &second.pubkey());
+    let first_pda = ProgrammaticSigner::derive_address(&PROGRAM, &first.pubkey());
+    let second_pda = ProgrammaticSigner::derive_address(&PROGRAM, &second.pubkey());
     let recipient = Keypair::new().pubkey();
 
     println!("== setup: a 2-of-2 multisig holds 1,000 tokens ==");
@@ -117,14 +113,10 @@ fn main() -> Result<()> {
     println!("  nonce:           {nonce}");
 
     // Build the message the approvers will sign. This happens once, on any
-    // machine, and needs no key:
-    //   1. the action: a TransferChecked out of the multisig's token account,
-    //      with both PDAs as its signers;
-    //   2. the execution message that holds the action;
-    //   3. the Execute instruction that holds the execution message;
-    //   4. the authorization message that holds the Execute instruction and
-    //      lists both cold keys as required signers.
-    println!("\n== the authorization message both approvers sign ==");
+    // machine, and needs no key: a TransferChecked out of the multisig's token
+    // account, with both PDAs as its signers, in an execution message that
+    // consumes the first PDA's nonce and lists both cold keys as signers.
+    println!("\n== the execution message both approvers sign ==");
     let transfer = transfer_checked(
         &TOKEN_PROGRAM,
         &multisig_account,
@@ -135,52 +127,65 @@ fn main() -> Result<()> {
         AMOUNT,
         DECIMALS,
     )?;
-    let execution = execution_message(&first_pda, &[transfer], nonce)?;
-    let wrapped = execute(&nonce_account, &first_pda, &execution);
-    let authorization = authorization_message(&wrapped, &[first.pubkey(), second.pubkey()])?;
+    let execution = execution_message(
+        &PROGRAM,
+        &nonce_account,
+        &first_pda,
+        nonce,
+        &[transfer],
+        &[first.pubkey(), second.pubkey()],
+    )?;
     let next_nonce_value = next_nonce(&nonce_account, &execution);
-    let bytes = authorization.serialize();
     println!(
-        "  authorization message: {} bytes, {} required signers",
-        bytes.len(),
-        authorization.header.num_required_signatures
+        "  execution message: {} bytes, {} required signers (both PDAs and both cold keys)",
+        execution.serialize().len(),
+        execution.header.num_required_signatures
     );
 
-    // Each approver signs the authorization message's bytes on its own
-    // machine. The two signatures are independent of each other, so the
+    // Each approver signs the execution message's bytes on its own machine,
+    // with only its own key. Each signature carries the index of its signer in
+    // the message, so the relayer needs no positions of its own and the
     // approvers can sign in any order. Here the second one signs first.
     println!("\n== signing on each cold side ==");
-    let second_signature = second.sign_message(&bytes);
-    println!("  second approver: {second_signature}");
-    let first_signature = first.sign_message(&bytes);
-    println!("  first approver:  {first_signature}");
+    let second_signature = sign_execution_message(&execution, &[&second])?;
+    println!(
+        "  second approver: account {}, {}",
+        second_signature[0].account_index, second_signature[0].signature
+    );
+    let first_signature = sign_execution_message(&execution, &[&first])?;
+    println!(
+        "  first approver:  account {}, {}",
+        first_signature[0].account_index, first_signature[0].signature
+    );
 
     // The hot side. First relay with only the first approver's signature. The
-    // Signer program rejects it, because the authorization message lists two
-    // required signers and one of them has not signed.
+    // program rejects it: the second cold key is a required signer of the
+    // message with no signature, and the second PDA has no authority behind it.
     println!("\n== relayed with one signature ==");
-    let partial = signatures(&authorization, &[(first.pubkey(), first_signature)])?;
     expect_missing_signature(send_transaction(
         &client,
         &relayer,
-        &[submit(partial, VersionedMessage::V1(authorization.clone()))],
+        &[execute(
+            &PROGRAM,
+            first_signature.clone(),
+            vec![],
+            &execution,
+        )],
         &[&relayer],
     ))?;
 
     println!("\n== relayed with both ==");
-    let both = signatures(
-        &authorization,
-        &[
-            (second.pubkey(), second_signature),
-            (first.pubkey(), first_signature),
-        ],
-    )?;
-    let landed = send_transaction(
-        &client,
-        &relayer,
-        &[submit(both, VersionedMessage::V1(authorization.clone()))],
-        &[&relayer],
-    )?;
+    let both = [second_signature, first_signature].concat();
+    let relay = [execute(&PROGRAM, both, vec![], &execution)];
+    println!(
+        "  Execute instruction: {} bytes of data",
+        relay[0].data.len()
+    );
+    println!(
+        "  relay transaction:   {} bytes",
+        transaction_size(&relayer.pubkey(), &relay)?
+    );
+    let landed = send_transaction(&client, &relayer, &relay, &[&relayer])?;
     println!("  landed:        {landed}");
     if let Some(units) = compute_units(&client, &landed)? {
         println!("  compute units: {units}");
@@ -209,51 +214,22 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Arranges the collected signatures the way `Submit` expects them.
-///
-/// `Submit` takes a list with one entry per required signer of the
-/// authorization message, in the order the message lists those signers. This
-/// looks up each approver's position in the message and puts its signature
-/// there. A signer with no collected signature gets `None`.
-///
-/// It takes each approver's address, not its key. The relay side only ever
-/// has addresses and signatures; the cold keys stay on their own machines.
-///
-/// Hand-written, and should ideally be provided by the upstream client. The
-/// crate's `sign_and_submit` does this ordering, but only when all the keys
-/// sign together in one process.
-fn signatures(
-    authorization: &v1::Message,
-    collected: &[(Address, Signature)],
-) -> Result<Vec<Option<Signature>>> {
-    let required = usize::from(authorization.header.num_required_signatures);
-    let mut slots = vec![None; required];
-    for (approver, signature) in collected {
-        let slot = authorization.account_keys[..required]
-            .iter()
-            .position(|key| key == approver)
-            .context("the approver is not a signer of the authorization message")?;
-        slots[slot] = Some(*signature);
-    }
-    Ok(slots)
-}
-
-/// Fails unless a relay was rejected with the Signer's `MissingSignature`.
+/// Fails unless a relay was rejected with `MissingRequiredSignature`.
 fn expect_missing_signature(relay: Result<Signature>) -> Result<()> {
     let error = match relay {
-        Ok(signature) => bail!("expected MissingSignature, but the relay landed as {signature}"),
+        Ok(signature) => {
+            bail!("expected MissingRequiredSignature, but the relay landed as {signature}")
+        }
         Err(error) => error,
     };
     let rejection = error
         .downcast_ref::<ClientError>()
         .and_then(ClientError::get_transaction_error);
     match rejection {
-        Some(TransactionError::InstructionError(_, InstructionError::Custom(code)))
-            if code == SignerError::MissingSignature as u32 =>
-        {
-            println!("  rejected: custom program error {code} (the Signer's MissingSignature)");
+        Some(TransactionError::InstructionError(_, InstructionError::MissingRequiredSignature)) => {
+            println!("  rejected: missing required signature");
             Ok(())
         }
-        _ => Err(error.context("expected the Signer's MissingSignature")),
+        _ => Err(error.context("expected MissingRequiredSignature")),
     }
 }

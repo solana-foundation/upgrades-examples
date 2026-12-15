@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Starts or stops a local validator with the programmatic signer programs loaded.
+# Starts or stops a local validator with the programmatic signer program loaded.
 #
-# The three programs are loaded at the addresses they hold on devnet, so the
-# clients' hard-coded program ids work unchanged. They are loaded as upgradeable
-# programs with no authority, which is how a release would eventually look.
+# The program is loaded at the address it holds on devnet, so the clients'
+# hard-coded program id works unchanged. It is loaded as an upgradeable program
+# with no authority, which is how a release would eventually look.
 # Lighthouse, which the `deadline` example uses, is loaded at its
 # mainnet address.
 #
@@ -18,9 +18,7 @@ PID_FILE="$LOCAL/validator.pid"
 LOG_FILE="$LOCAL/validator.log"
 RPC_URL="http://127.0.0.1:8899"
 
-NONCE_PROGRAM="Noncediea1fH12usShuQAz28UhgAeuE5Maf32LsMUQB"
-SIGNER_PROGRAM="EdSigVfK1DkeMrjFNDMjwfQaJPhPTtX7jW8uPv3oKEgN"
-EXECUTOR_PROGRAM="ExecxgyHYsAXB4c5dZodV1zJZ9hqfsDCYkRDRATrpkFR"
+SIGNER_PROGRAM="Ed255nx6SsXdu34c2k3tJV8qcitpg2CHbW1bmPNLpsDm"
 LIGHTHOUSE_PROGRAM="L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"
 
 is_running() {
@@ -48,9 +46,7 @@ start() {
     # the original is the one answering on 8899.
     if is_running; then
         echo "validator already running: $(solana --url "$RPC_URL" cluster-version)"
-        check_program "$NONCE_PROGRAM"
         check_program "$SIGNER_PROGRAM"
-        check_program "$EXECUTOR_PROGRAM"
         check_program "$LIGHTHOUSE_PROGRAM"
         return
     fi
@@ -60,9 +56,7 @@ start() {
         --reset \
         --quiet \
         --ledger "$LOCAL/test-ledger" \
-        --upgradeable-program "$NONCE_PROGRAM" "$PROGRAMS/spl_nonce_program.so" none \
-        --upgradeable-program "$SIGNER_PROGRAM" "$PROGRAMS/spl_ed25519_signer_program.so" none \
-        --upgradeable-program "$EXECUTOR_PROGRAM" "$PROGRAMS/spl_message_executor_program.so" none \
+        --upgradeable-program "$SIGNER_PROGRAM" "$PROGRAMS/spl_ed25519_programmatic_signer_program.so" none \
         --upgradeable-program "$LIGHTHOUSE_PROGRAM" "$PROGRAMS/lighthouse.so" none \
         > "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"

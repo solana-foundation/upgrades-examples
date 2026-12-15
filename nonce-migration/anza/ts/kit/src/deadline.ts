@@ -3,8 +3,8 @@
  *
  * A signed action stays valid until its nonce moves. A deadline ends that
  * earlier. The programmatic signer has no deadline of its own. The upstream
- * docs say to add one with an instruction that fails after the deadline, and
- * name Lighthouse, a separate assertion program, for it.
+ * docs say to add one with an instruction that fails after the deadline.
+ * This example uses Lighthouse, a separate assertion program, for it.
  *
  * Here the cold key signs a transfer that starts with such an instruction.
  * The example waits until the deadline has passed and then relays. The relay
@@ -20,7 +20,6 @@ import {
     generateKeyPairSigner,
     isSolanaError,
     lamports,
-    sequentialInstructionPlan,
     signBytes,
     SOLANA_ERROR__FAILED_TO_SEND_TRANSACTION,
     SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM,
@@ -35,7 +34,7 @@ import {
 } from 'lighthouse-sdk';
 
 import { assertProgramsDeployed, createFundedClient } from './lib/cluster';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount } from './lib/spl-nonce';
 
 const AMOUNT = 10_000_000n;
@@ -54,7 +53,7 @@ await relayer.system.instructions
     .transferSol({ amount: lamports(1_000_000_000n), destination: pda, source: relayer.payer })
     .sendTransaction();
 const nonceAccount = await createNonceAccount(relayer, pda);
-const fetchNonce = async () => (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data.nonce;
+const fetchNonce = async () => (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data.nonce;
 const fetchSlot = () => relayer.rpc.getSlot({ commitment: 'confirmed' }).send();
 const nonce = await fetchNonce();
 
@@ -66,7 +65,8 @@ console.log(`  nonce:         ${nonce}`);
 
 // The cold key signs a transfer with a deadline. The deadline is a slot
 // number. The action starts with a Lighthouse instruction that checks "the
-// current slot is at most the deadline", and fails if it is not. An action
+// current slot is at most the deadline", and fails if it is not. It comes
+// right after the ConsumeNonce marker, as the first instruction to run. An action
 // runs all of its instructions or none, so when that check fails the transfer
 // does not happen.
 //
@@ -74,19 +74,20 @@ console.log(`  nonce:         ${nonce}`);
 // it, so a relayer cannot remove or change it.
 console.log('\n== signing on the cold side ==');
 const deadline = (await fetchSlot()) + DEADLINE_SLOTS;
-const execution = executionMessage(
-    pda,
-    sequentialInstructionPlan([
+const message = executionMessage({
+    additionalSigners: [authority.address],
+    expectedNonce: nonce,
+    instructions: [
         getAssertSysvarClockInstruction({
             assertion: sysvarClockAssertion('Slot', { operator: IntegerOperator.LessThanOrEqual, value: deadline }),
             logLevel: LogLevel.Silent,
         }),
         getTransferSolInstruction({ amount: AMOUNT, destination: recipient, source: createNoopSigner(pda) }),
-    ]),
-    nonce,
-);
-const authorization = authorizationMessage(execution, nonceAccount, pda, [authority.address]);
-const signature = await signBytes(authority.keyPair.privateKey, authorization);
+    ],
+    nonceAccount,
+    nonceAuthority: pda,
+});
+const signature = await signBytes(authority.keyPair.privateKey, message);
 console.log(`  action:   transfer ${AMOUNT} lamports from the PDA`);
 console.log(`  deadline: slot ${deadline} (${DEADLINE_SLOTS} slots from now)`);
 
@@ -100,8 +101,8 @@ while ((await fetchSlot()) <= deadline) {
 }
 console.log(`  slot:     ${await fetchSlot()}`);
 try {
-    await relayer.ed25519Signer.instructions
-        .submit({ message: authorization, signatures: [signature] })
+    await relayer.ed25519ProgrammaticSigner.instructions
+        .execute(executeInput(message, new Map([[authority.address, signature]])))
         .sendTransaction();
     throw new Error('expected the relay to be rejected, but it landed');
 } catch (error) {

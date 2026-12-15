@@ -1,10 +1,10 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
 solana_version := "4.4.1"
-# solana-program/ed25519-programmatic-signer at the signer-client@v1.0.0 tag,
-# where the Rust client crates were released: the commit the programs the
-# validator loads are built from.
-psigner_commit := "41e1a0b260a72f80e97bb571c9f7d2baae572ee7"
+# solana-program/programmatic-signer at the ed25519-interface@v1.0.0 tag, where
+# the Rust interface crate was released: the commit the program the validator
+# loads is built from.
+psigner_commit := "079d4c3eff008e3b9c794e162d42cfb748ecfe81"
 
 export PSIGNER_COMMIT := psigner_commit
 
@@ -23,7 +23,7 @@ setup-solana:
     sh -c "$(curl -sSfL https://release.anza.xyz/v{{ solana_version }}/install)"
     solana --version
 
-# Build the three programs from the pinned commit into .local/programs/.
+# Build the program from the pinned commit into .local/programs/.
 setup-programs:
     ./scripts/setup-programs.sh
 
@@ -58,7 +58,7 @@ check: fmt-check lint typecheck test
 
 # Local validator
 
-# Start a validator with the Signer, Executor, and Nonce programs loaded.
+# Start a validator with the programmatic signer program and Lighthouse loaded.
 validator-start:
     ./scripts/validator.sh start
 
@@ -102,7 +102,7 @@ deadline:
 ts-deadline:
     cd ts/kit && pnpm exec tsx src/deadline.ts
 
-# Cancel a signed action by landing an empty authorization over the same nonce; the action is then rejected.
+# Cancel a signed action by landing an empty one over the same nonce; the action is then rejected.
 cancel:
     cd rust && cargo run --bin cancel
 
@@ -123,7 +123,7 @@ parallel:
 ts-parallel:
     cd ts/kit && pnpm exec tsx src/parallel.ts
 
-# Sign in a function that is given no network client, taking only the nonce from the online side.
+# Sign in a function that is given no network client: it reviews and signs the message the online side prepared.
 airgapped:
     cd rust && cargo run --bin airgapped
 

@@ -2,7 +2,7 @@
 //!
 //! The cold key signs a transfer the PDA cannot afford. The relay lands on
 //! chain and fails. A failed transaction is rolled back completely, and here
-//! that includes the nonce. So the signed authorization is still valid: once
+//! that includes the nonce. So the signed message is still valid: once
 //! the PDA is funded, the same bytes land, with nothing signed again.
 //!
 //! A durable nonce transaction that landed and failed would have used up its
@@ -16,7 +16,6 @@ use psigner::cluster::{
     assert_programs_deployed, client, compute_units, funded_keypair, send_transaction,
     send_transaction_without_preflight,
 };
-use psigner::signer::execution_message;
 use psigner::spl_nonce::{create_nonce_account, fetch_nonce, next_nonce};
 use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
@@ -24,9 +23,10 @@ use solana_signer::Signer;
 use solana_system_interface::error::SystemError;
 use solana_system_interface::instruction as system_instruction;
 use solana_transaction_error::TransactionError;
-use spl_ed25519_signer_client::signing::sign_and_submit;
-use spl_ed25519_signer_client::ProgrammaticSigner;
-use spl_message_executor_client::instruction::execute;
+use spl_ed25519_programmatic_signer_interface::signing::sign_and_execute;
+use spl_ed25519_programmatic_signer_interface::ID as PROGRAM;
+use spl_programmatic_signer_core::message::execution_message;
+use spl_programmatic_signer_core::pda::ProgrammaticSigner;
 
 const AMOUNT: u64 = 10_000_000;
 fn main() -> Result<()> {
@@ -36,8 +36,7 @@ fn main() -> Result<()> {
     let relayer = funded_keypair(&client, 2_000_000_000)?;
     let recipient = Keypair::new().pubkey();
     let authority = Keypair::new();
-    let pda =
-        ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &authority.pubkey());
+    let pda = ProgrammaticSigner::derive_address(&PROGRAM, &authority.pubkey());
     let nonce_account = create_nonce_account(&client, &relayer, &pda)?;
     let nonce = fetch_nonce(&client, &nonce_account)?.nonce;
 
@@ -52,11 +51,15 @@ fn main() -> Result<()> {
     // yet.
     println!("\n== signing on the cold side ==");
     let transfer = system_instruction::transfer(&pda, &recipient, AMOUNT);
-    let execution = execution_message(&pda, &[transfer], nonce)?;
-    let submit = [sign_and_submit(
-        &execute(&nonce_account, &pda, &execution),
-        &[&authority],
-    )?];
+    let execution = execution_message(
+        &PROGRAM,
+        &nonce_account,
+        &pda,
+        nonce,
+        &[transfer],
+        &[authority.pubkey()],
+    )?;
+    let relay = [sign_and_execute(&execution, &[&authority])?];
     let next_nonce_value = next_nonce(&nonce_account, &execution);
     println!("  action:     transfer {AMOUNT} lamports from the PDA");
     println!("  next nonce: {next_nonce_value}");
@@ -70,7 +73,7 @@ fn main() -> Result<()> {
     // program, and the whole transaction is rolled back with it.
     println!("\n== relayed while the PDA is unfunded ==");
     let (failed, outcome) =
-        send_transaction_without_preflight(&client, &relayer, &submit, &[&relayer])?;
+        send_transaction_without_preflight(&client, &relayer, &relay, &[&relayer])?;
     println!("  landed:        {failed}");
     match outcome {
         Err(TransactionError::InstructionError(_, InstructionError::Custom(code)))
@@ -110,7 +113,7 @@ fn main() -> Result<()> {
         )],
         &[&relayer],
     )?;
-    let landed = send_transaction(&client, &relayer, &submit, &[&relayer])?;
+    let landed = send_transaction(&client, &relayer, &relay, &[&relayer])?;
     println!("  landed:            {landed}");
     let balance = client.get_balance(&recipient)?;
     println!("  recipient balance: {balance} lamports");

@@ -13,14 +13,14 @@
 
 use anyhow::{bail, Result};
 use psigner::cluster::{assert_programs_deployed, client, funded_keypair, send_transaction};
-use psigner::signer::execution_message;
 use psigner::spl_nonce::{create_nonce_account, fetch_nonce, next_nonce};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use solana_system_interface::instruction as system_instruction;
-use spl_ed25519_signer_client::signing::sign_and_submit;
-use spl_ed25519_signer_client::ProgrammaticSigner;
-use spl_message_executor_client::instruction::execute;
+use spl_ed25519_programmatic_signer_interface::signing::sign_and_execute;
+use spl_ed25519_programmatic_signer_interface::ID as PROGRAM;
+use spl_programmatic_signer_core::message::execution_message;
+use spl_programmatic_signer_core::pda::ProgrammaticSigner;
 
 /// What each of the three actions transfers.
 const AMOUNTS: [u64; 3] = [10_000_000, 20_000_000, 30_000_000];
@@ -35,8 +35,7 @@ fn main() -> Result<()> {
     let relayer = funded_keypair(&client, 2_000_000_000)?;
     let recipient = Keypair::new().pubkey();
     let authority = Keypair::new();
-    let pda =
-        ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &authority.pubkey());
+    let pda = ProgrammaticSigner::derive_address(&PROGRAM, &authority.pubkey());
     send_transaction(
         &client,
         &relayer,
@@ -67,20 +66,26 @@ fn main() -> Result<()> {
     for (nonce_account, amount) in nonce_accounts.iter().zip(AMOUNTS) {
         let nonce = fetch_nonce(&client, nonce_account)?.nonce;
         let transfer = system_instruction::transfer(&pda, &recipient, amount);
-        let execution = execution_message(&pda, &[transfer], nonce)?;
-        let submit = sign_and_submit(&execute(nonce_account, &pda, &execution), &[&authority])?;
+        let execution = execution_message(
+            &PROGRAM,
+            nonce_account,
+            &pda,
+            nonce,
+            &[transfer],
+            &[authority.pubkey()],
+        )?;
+        let relay = sign_and_execute(&execution, &[&authority])?;
         let next_nonce_value = next_nonce(nonce_account, &execution);
         println!("  action: transfer {amount} lamports, over {nonce_account}");
-        actions.push((submit, next_nonce_value));
+        actions.push((relay, next_nonce_value));
     }
 
     // The hot side relays them in a different order from the one they were
     // signed in. Each one lands, because each uses its own nonce account.
     println!("\n== relayed out of order ==");
     for index in RELAY_ORDER {
-        let (submit, _) = &actions[index];
-        let landed =
-            send_transaction(&client, &relayer, std::slice::from_ref(submit), &[&relayer])?;
+        let (relay, _) = &actions[index];
+        let landed = send_transaction(&client, &relayer, std::slice::from_ref(relay), &[&relayer])?;
         println!("  transfer of {} lamports landed: {landed}", AMOUNTS[index]);
     }
 

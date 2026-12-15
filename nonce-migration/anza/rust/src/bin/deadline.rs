@@ -2,8 +2,8 @@
 //!
 //! A signed action stays valid until its nonce moves. A deadline ends that
 //! earlier. The programmatic signer has no deadline of its own. The upstream
-//! docs say to add one with an instruction that fails after the deadline,
-//! and name Lighthouse, a separate assertion program, for it.
+//! docs say to add one with an instruction that fails after the deadline.
+//! This example uses Lighthouse, a separate assertion program, for it.
 //!
 //! Here the cold key signs a transfer that starts with such an instruction.
 //! The example waits until the deadline has passed and then relays. The relay
@@ -16,7 +16,6 @@ use lighthouse_sdk::errors::LighthouseError;
 use lighthouse_sdk::instructions::AssertSysvarClockBuilder;
 use lighthouse_sdk::types::{IntegerOperator, LogLevel, SysvarClockAssertion};
 use psigner::cluster::{assert_programs_deployed, client, funded_keypair, send_transaction};
-use psigner::signer::execution_message;
 use psigner::spl_nonce::{create_nonce_account, fetch_nonce};
 use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
@@ -24,9 +23,10 @@ use solana_rpc_client_api::client_error::Error as ClientError;
 use solana_signer::Signer;
 use solana_system_interface::instruction as system_instruction;
 use solana_transaction_error::TransactionError;
-use spl_ed25519_signer_client::signing::sign_and_submit;
-use spl_ed25519_signer_client::ProgrammaticSigner;
-use spl_message_executor_client::instruction::execute;
+use spl_ed25519_programmatic_signer_interface::signing::sign_and_execute;
+use spl_ed25519_programmatic_signer_interface::ID as PROGRAM;
+use spl_programmatic_signer_core::message::execution_message;
+use spl_programmatic_signer_core::pda::ProgrammaticSigner;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -42,8 +42,7 @@ fn main() -> Result<()> {
     let relayer = funded_keypair(&client, 2_000_000_000)?;
     let recipient = Keypair::new().pubkey();
     let authority = Keypair::new();
-    let pda =
-        ProgrammaticSigner::derive_address(&spl_ed25519_signer_client::ID, &authority.pubkey());
+    let pda = ProgrammaticSigner::derive_address(&PROGRAM, &authority.pubkey());
     send_transaction(
         &client,
         &relayer,
@@ -74,7 +73,10 @@ fn main() -> Result<()> {
     println!("\n== signing on the cold side ==");
     let deadline = client.get_slot()? + DEADLINE_SLOTS;
     let execution = execution_message(
+        &PROGRAM,
+        &nonce_account,
         &pda,
+        nonce,
         &[
             AssertSysvarClockBuilder::new()
                 .log_level(LogLevel::Silent)
@@ -85,12 +87,9 @@ fn main() -> Result<()> {
                 .instruction(),
             system_instruction::transfer(&pda, &recipient, AMOUNT),
         ],
-        nonce,
+        &[authority.pubkey()],
     )?;
-    let submit = [sign_and_submit(
-        &execute(&nonce_account, &pda, &execution),
-        &[&authority],
-    )?];
+    let relay = [sign_and_execute(&execution, &[&authority])?];
     println!("  action:   transfer {AMOUNT} lamports from the PDA");
     println!("  deadline: slot {deadline} ({DEADLINE_SLOTS} slots from now)");
 
@@ -102,7 +101,7 @@ fn main() -> Result<()> {
         sleep(Duration::from_millis(400));
     }
     println!("  slot:     {}", client.get_slot()?);
-    let Err(error) = send_transaction(&client, &relayer, &submit, &[&relayer]) else {
+    let Err(error) = send_transaction(&client, &relayer, &relay, &[&relayer]) else {
         bail!("expected the relay to be rejected, but it landed");
     };
     let rejection = error

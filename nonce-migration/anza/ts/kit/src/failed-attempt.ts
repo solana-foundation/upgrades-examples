@@ -3,7 +3,7 @@
  *
  * The cold key signs a transfer the PDA cannot afford. The relay lands on
  * chain and fails. A failed transaction is rolled back completely, and here
- * that includes the nonce. So the signed authorization is still valid: once
+ * that includes the nonce. So the signed message is still valid: once
  * the PDA is funded, the same bytes land, with nothing signed again.
  *
  * A durable nonce transaction that landed and failed would have used up its
@@ -13,12 +13,12 @@
  * Run with `just ts-failed-attempt`.
  */
 
-import { findProgrammaticSignerPda, getSubmitInstruction } from '@solana-program/ed25519-programmatic-signer';
+import { findProgrammaticSignerPda, getExecuteInstruction } from '@solana-program/ed25519-programmatic-signer';
 import { getTransferSolInstruction, SYSTEM_ERROR__RESULT_WITH_NEGATIVE_LAMPORTS } from '@solana-program/system';
-import { createNoopSigner, generateKeyPairSigner, lamports, signBytes, singleInstructionPlan } from '@solana/kit';
+import { createNoopSigner, generateKeyPairSigner, lamports, signBytes } from '@solana/kit';
 
 import { assertProgramsDeployed, createFundedClient, sendTransactionWithoutPreflight } from './lib/cluster';
-import { authorizationMessage, executionMessage } from './lib/signer';
+import { executeInput, executionMessage } from './lib/signer';
 import { createNonceAccount, nextNonce } from './lib/spl-nonce';
 
 const AMOUNT = 10_000_000n;
@@ -29,7 +29,7 @@ const recipient = (await generateKeyPairSigner()).address;
 const authority = await generateKeyPairSigner();
 const [pda] = await findProgrammaticSignerPda({ authority: authority.address });
 const nonceAccount = await createNonceAccount(relayer, pda);
-const fetchNonce = async () => (await relayer.nonce.accounts.nonce.fetch(nonceAccount)).data.nonce;
+const fetchNonce = async () => (await relayer.ed25519ProgrammaticSigner.accounts.nonce.fetch(nonceAccount)).data.nonce;
 const fetchBalance = async () => (await relayer.rpc.getBalance(recipient, { commitment: 'confirmed' }).send()).value;
 const nonce = await fetchNonce();
 
@@ -42,11 +42,18 @@ console.log(`  nonce:         ${nonce}`);
 // The cold key signs a transfer out of the PDA. Signing needs no funds and no
 // RPC, so nothing stops it from signing an action that cannot succeed yet.
 console.log('\n== signing on the cold side ==');
-const transfer = getTransferSolInstruction({ amount: AMOUNT, destination: recipient, source: createNoopSigner(pda) });
-const execution = executionMessage(pda, singleInstructionPlan(transfer), nonce);
-const authorization = authorizationMessage(execution, nonceAccount, pda, [authority.address]);
-const signature = await signBytes(authority.keyPair.privateKey, authorization);
-const nextNonceValue = await nextNonce(nonceAccount, nonce, execution);
+const message = executionMessage({
+    additionalSigners: [authority.address],
+    expectedNonce: nonce,
+    instructions: [
+        getTransferSolInstruction({ amount: AMOUNT, destination: recipient, source: createNoopSigner(pda) }),
+    ],
+    nonceAccount,
+    nonceAuthority: pda,
+});
+const signature = await signBytes(authority.keyPair.privateKey, message);
+const nextNonceValue = await nextNonce(nonceAccount, nonce, message);
+const signed = executeInput(message, new Map([[authority.address, signature]]));
 console.log(`  action:     transfer ${AMOUNT} lamports from the PDA`);
 console.log(`  next nonce: ${nextNonceValue}`);
 
@@ -58,10 +65,7 @@ console.log(`  next nonce: ${nextNonceValue}`);
 // transaction really lands. On chain, the transfer fails inside the System
 // program, and the whole transaction is rolled back with it.
 console.log('\n== relayed while the PDA is unfunded ==');
-const failed = await sendTransactionWithoutPreflight(
-    relayer,
-    getSubmitInstruction({ message: authorization, signatures: [signature] }),
-);
+const failed = await sendTransactionWithoutPreflight(relayer, getExecuteInstruction(signed));
 console.log(`  landed:        ${failed.signature}`);
 // The outcome names the instruction that failed and its error. Here that is
 // custom error 1 from the System program.
@@ -105,9 +109,7 @@ console.log('\n== relayed again after the PDA is funded ==');
 await relayer.system.instructions
     .transferSol({ amount: lamports(1_000_000_000n), destination: pda, source: relayer.payer })
     .sendTransaction();
-const { context: relay } = await relayer.ed25519Signer.instructions
-    .submit({ message: authorization, signatures: [signature] })
-    .sendTransaction();
+const { context: relay } = await relayer.ed25519ProgrammaticSigner.instructions.execute(signed).sendTransaction();
 console.log(`  landed:            ${relay.signature}`);
 const balance = await fetchBalance();
 console.log(`  recipient balance: ${balance} lamports`);
